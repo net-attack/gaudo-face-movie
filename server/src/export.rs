@@ -165,7 +165,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
             job.child
                 .stdin
                 .as_mut()
-                .unwrap()
+                .ok_or_else(|| error("Export is finalizing."))?
                 .write_all(&data)
                 .map_err(error)?;
         }
@@ -178,12 +178,24 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
     if action != "finish" {
         return Err(error("Unknown export operation."));
     }
-    let mut job = slot.take().unwrap();
-    drop(slot);
+    let id = job.id.clone();
     drop(job.child.stdin.take());
-    if !job.child.wait().map_err(error)?.success() {
-        return Err(error("FFmpeg could not finish encoding the film."));
-    }
+    let job = loop {
+        let current = slot.as_mut().filter(|j| j.id == id)
+            .ok_or_else(|| error("Export cancelled."))?;
+        current.touched = Instant::now();
+        if let Some(status) = current.child.try_wait().map_err(error)? {
+            let finished = slot.take().unwrap();
+            if !status.success() {
+                return Err(error("FFmpeg could not finish encoding the film."));
+            }
+            break finished;
+        }
+        drop(slot);
+        std::thread::sleep(Duration::from_millis(75));
+        slot = JOB.lock().map_err(|_| error("Encoder unavailable."))?;
+    };
+    drop(slot);
     Ok((
         [("content-type", "video/mp4"), ("cache-control", "no-store")],
         axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(

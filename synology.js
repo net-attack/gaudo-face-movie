@@ -19,11 +19,11 @@ export function setupImport(loadPhotos, files, debug) {
   }
   panel.hidden = false;
 
-  async function request(operation, image = false) {
+  async function request(operation, image = false, signal) {
     const response = await fetch("/api/synology", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: "omit", signal,
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify({nas, team, sid, operation})
     });
@@ -156,9 +156,9 @@ export function setupImport(loadPhotos, files, debug) {
           file.taken=item.taken;
           const sessionSid=sid;
           file.exportSources=(w,h)=>{
-            const load=operation=>async()=>{
+            const load=operation=>async(signal)=>{
               if(sid!==sessionSid)throw Error("DSM session changed");
-              return request(operation,true);
+              return request(operation,true,signal);
             };
             const original=load({kind:"original",id:item.id});
             if(["none","converting"].includes(thumb?.xl))return [original];

@@ -273,35 +273,11 @@ async fn synopticon_faces(
     if !matches!(input.space.as_str(), "personal" | "shared") || input.photo_ids.len() > 500 {
         return Err(fail("Invalid Synopticon selection."));
     }
-    let script = r#"import json,sqlite3,sys,struct,math
-r=json.load(sys.stdin)
-ids=r['photo_ids']
-if not ids: print('{}'); raise SystemExit
-p='/home/don/repos/synopticon/data/synopticon.db'
-c=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
-marks=','.join('?' for _ in ids)
-rows=c.execute('SELECT photo_id,x1,y1,x2,y2 FROM syno_faces WHERE space=? AND person_id=? AND photo_id IN ('+marks+') ORDER BY photo_id', [r['space'],r['person_id'],*ids]).fetchall()
-out={}
-for photo,x1,y1,x2,y2 in rows:
-    if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1): continue
-    entry={'box':[x1,y1,x2-x1,y2-y1]}
-    out[str(photo)]=entry
-    best=0.3
-    for x,y,w,h,blob,W,H in c.execute("SELECT f.x,f.y,f.w,f.h,f.landmarks,p.width,p.height FROM faces f JOIN photos p ON p.space=f.space AND p.id=f.photo_id WHERE f.space=? AND f.photo_id=? AND length(f.landmarks)=40",(r['space'],photo)):
-        if not W or not H: continue
-        inter=max(0,min(x2,(x+w)/W)-max(x1,x/W))*max(0,min(y2,(y+h)/H)-max(y1,y/H))
-        area=(x2-x1)*(y2-y1)+w*h/(W*H)-inter
-        score=inter/area if area>0 else 0
-        if score<=best: continue
-        a,b,d,e,n,m,l,k,q,t=struct.unpack('<10f',blob)
-        points=[[a/W,b/H],[d/W,e/H],[n/W,m/H],[(l+q)/(2*W),(k+t)/(2*H)]]
-        if a<d and all(math.isfinite(v) and 0<=v<=1 for point in points for v in point):
-            entry['points']=points
-            best=score
-print(json.dumps(out))"#;
-    let mut child = std::process::Command::new("python3")
+    let venv = std::path::Path::new("/home/don/repos/synopticon/.venv/bin/python");
+    let python = if venv.is_file() { venv.as_os_str() } else { std::ffi::OsStr::new("python3") };
+    let mut child = std::process::Command::new(python)
         .arg("-c")
-        .arg(script)
+        .arg(include_str!("synopticon_faces.py"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

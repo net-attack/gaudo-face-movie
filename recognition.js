@@ -36,14 +36,14 @@ export async function detect(image, region) {
 }
 
 export async function fromBox(image, box, storedPoints) {
+  if(storedPoints?.length===4){
+    const points=storedPoints.map(([x,y])=>[x*image.width,y*image.height]);
+    if(points.every(([x,y])=>Number.isFinite(x+y)) && points[1][0]>points[0][0]+1)
+      return {box,points,source:"Frame-checked Synopticon landmarks"};
+  }
   const candidates=(await detect(image,box)).map(face=>({face,score:overlap(face.box,box)})).sort((a,b)=>b.score-a.score);
   if(candidates[0]?.score>=0.3 && (!candidates[1] || candidates[0].score-candidates[1].score>0.1))
     return {...candidates[0].face,source:"Eyes measured on the displayed photo"};
-  if(storedPoints){
-    const points=storedPoints.map(([x,y])=>[x*image.width,y*image.height]);
-    if(points.every(([x,y])=>Number.isFinite(x+y)) && points[1][0]>points[0][0]+1)
-      return {box,points,source:"Synopticon landmarks"};
-  }
   await loadModels();
   const crop=document.createElement("canvas");
   crop.width=crop.height=150;

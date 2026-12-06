@@ -1,6 +1,6 @@
 import {song,player,bounds,candidates,suggested,timeline,editor,musicUI} from "./studio.js";
 import {detect, clusters, fromBox} from "./recognition.js";
-const canvas = document.querySelector("canvas");
+const canvas = document.querySelector("#screen");
 let ctx = canvas.getContext("2d");
 let pool=[], times=[], camera, cache, cachedCount=0, factor=1;
 let importedPhotos=[];
@@ -157,10 +157,10 @@ function triangle(photo,src,dst) {
   ctx.drawImage(highRes.get(photo) || photo.image,0,0,photo.image.width,photo.image.height); ctx.restore();
 }
 
-function layer(p, target, progress, opacity, zoom) {
+function layer(p, target, progress, opacity, view) {
   const dst=p.world.map(([x,y],i)=>{
     const t=i<4?0:progress;
-    return [camera.x+zoom*(x+t*(target.world[i][0]-x)),camera.y+zoom*(y+t*(target.world[i][1]-y))];
+    return [view.x+view.zoom*(x+t*(target.world[i][0]-x)),view.y+view.zoom*(y+t*(target.world[i][1]-y))];
   });
   ctx.globalAlpha=opacity;
   for(const ids of triangles) triangle(p,ids.map(i=>p.vertices[i]),ids.map(i=>dst[i]));
@@ -172,13 +172,14 @@ function resetStack(){
 function fitCamera(items){
   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
   for(const p of items)for(const [x,y] of p.world.slice(0,4)){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
-  const zoom=Math.min(936/(r-l),516/(b-t));
+  const zoom=Math.min(956/(r-l),536/(b-t));
   return {zoom,x:480-zoom*(l+r)/2,y:270-zoom*(t+b)/2};
 }
 function applyEdit(order,selection){
   stopPlayback();pool=order;photos=selection;
   times=photos.length?timeline(photos.length):[];
   camera=fitCamera(photos);
+  for(const p of photos)p.view=fitCamera([p]);
   resetStack();if($("selection-options").open)editor(pool,photos,applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
   status.textContent=photos.length+" photos in the cut"+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
@@ -189,7 +190,7 @@ function advanceStack(i){
   const output=ctx;ctx=cache.getContext("2d");ctx.setTransform(factor,0,0,factor,0,0);
   while(cachedCount<i){
     const p=photos[cachedCount++];
-    layer(p,p,0,1,camera.zoom);
+    layer(p,p,0,1,camera);
     highRes.get(p)?.close();highRes.delete(p);
   }
   ctx=output;
@@ -205,9 +206,19 @@ function render(time){
   const t=core.ease(phase);
   advanceStack(i);ctx.setTransform(factor,0,0,factor,0,0);
   ctx.fillStyle=$("bg").value;ctx.fillRect(0,0,960,540);
-  ctx.drawImage(cache,0,0,960,540);
-  layer(p,next,t,1,camera.zoom);
-  if(t>0 && next!==p)layer(next,p,1-t,t,camera.zoom);
+  const view={
+    zoom:p.view.zoom+(next.view.zoom-p.view.zoom)*t,
+    x:p.view.x+(next.view.x-p.view.x)*t,
+    y:p.view.y+(next.view.y-p.view.y)*t
+  };
+  if(i){
+    const ratio=view.zoom/camera.zoom;
+    ctx.drawImage(cache,view.x-camera.x*ratio,view.y-camera.y*ratio,960*ratio,540*ratio);
+    // Keep the most recent background photo sharp even on a deep zoom into the stack.
+    layer(photos[i-1],photos[i-1],0,1,view);
+  }
+  layer(p,next,t,1,view);
+  if(t>0 && next!==p)layer(next,p,1-t,t,view);
 }
 function startPlayback(){
   stopPlayback();playing=true;play.textContent="Stop preview";
@@ -231,18 +242,19 @@ $("mode").onchange=()=>{const mode=$("mode").value;
   $("photo-count").disabled=mode==="manual";
   $("count-label").textContent=mode==="recent"?"Most recent photos":mode==="manual"?"All photos in range":"Number of photos";
   review();};
-async function getDetail(p,attempted){
+async function getDetail(p,attempted,signal){
   if(attempted.has(p))return;
   attempted.add(p);
   const eyeDistance=Math.hypot(p.points[1][0]-p.points[0][0],p.points[1][1]-p.points[0][1]);
-  const ratio=camera.zoom*factor/eyeDistance;
+  const ratio=p.view.zoom*factor/eyeDistance;
   if(ratio<=1)return;
   const width=Math.max(1,Math.ceil(p.image.width*ratio)),height=Math.max(1,Math.ceil(p.image.height*ratio));
   const sources=p.file.exportSources ? p.file.exportSources(width,height) : [async()=>p.file];
   for(const load of sources){
     let bitmap;
     try{
-      const blob=await load();
+      signal.throwIfAborted();
+      const blob=await load(signal);
       if(!blob)throw Error("Image unavailable");
       bitmap=await createImageBitmap(blob);
       const aspect=bitmap.width/bitmap.height;
@@ -254,32 +266,41 @@ async function getDetail(p,attempted){
       }
       highRes.set(p,bitmap);
       return;
-    }catch(error){bitmap?.close();log(p.name+" · "+error.message);}
+    }catch(error){bitmap?.close();signal.throwIfAborted();log(p.name+" · "+error.message);}
   }
   log(p.name+" · exporting with the aligned "+p.image.width+"×"+p.image.height+" preview");
 }
 let downloadUrl;
 $("exportMovie").onclick=async()=>{
   if(photos.length<2)return;
-  stopPlayback();const main=document.querySelector("main");main.inert=true;
+  stopPlayback();
+  const controller=new AbortController(), signal=controller.signal;
+  const cancel=$("cancelExport");
+  const controls=[...document.querySelectorAll(".controls input,.controls select,.controls button,#play,#exportMovie")].filter(el=>!el.disabled);
+  for(const el of controls)el.disabled=true;
+  $("shots").inert=true;
+  cancel.hidden=false;cancel.disabled=false;
+  cancel.onclick=()=>{controller.abort();cancel.disabled=true;stage("Cancelling export",0,1);};
   const preview=ctx,output=document.createElement("canvas");output.width=3840;output.height=2160;
   let token="",dest;
   async function send(action,body){
-    const response=await fetch("/api/export/"+action,{method:"POST",headers:{"x-export":token},body});
+    const response=await fetch("/api/export/"+action,{method:"POST",headers:{"x-export":token},body,signal:action==="cancel" || action.startsWith("start?")?undefined:signal});
     if(!response.ok)throw Error(await response.text());return response;
   }
   try{
     if(window.showSaveFilePicker){const handle=await window.showSaveFilePicker({suggestedName:"gaudo-face-movie.mp4",types:[{description:"HEVC movie",accept:{"video/mp4":[".mp4"]}}]});dest=await handle.createWritable();}
+    signal.throwIfAborted();
     times=timeline(photos.length);
     token=await (await send("start?start="+bounds()[0],song?.file)).text();
+    signal.throwIfAborted();
     factor=4;ctx=output.getContext("2d",{alpha:false});resetStack();
     const attempted=new Set();
     const frames=Math.ceil(times.at(-1)*24);
     for(let n=0;n<frames;){
       const time=n/24,i=shotAt(time);advanceStack(i);
-      await getDetail(photos[i],attempted);
+      await getDetail(photos[i],attempted,signal);
       const end=times[i+1],morph=end-transition(i);
-      if(time>=morph && i+1<photos.length)await getDetail(photos[i+1],attempted);
+      if(time>=morph && i+1<photos.length)await getDetail(photos[i+1],attempted,signal);
       render(time);
       const stillEnd=i+1<photos.length?morph:end;
       const repeat=time<stillEnd?Math.max(1,Math.min(240,frames-n,Math.ceil(stillEnd*24)-n)):1;
@@ -289,16 +310,17 @@ $("exportMovie").onclick=async()=>{
     }
     stage("Finalizing MP4",frames,frames);
     const finished=await send("finish");token="";
-    if(dest){await finished.body.pipeTo(dest);dest=null;status.textContent="4K export saved.";return;}
+    if(dest){await finished.body.pipeTo(dest,{signal});dest=null;status.textContent="4K export saved.";return;}
     const video=await finished.blob();
     if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(video);
     const link=$("download");link.href=downloadUrl;link.hidden=false;link.click();status.textContent="4K export complete.";
-  }catch(e){status.textContent=e.message;log(e.message);}
+  }catch(e){status.textContent=signal.aborted?"Export cancelled.":e.message;log(status.textContent);stage(status.textContent,0,1);}
   finally{
     if(dest)await dest.abort().catch(()=>{});
     if(token)await send("cancel").catch(()=>{});
     for(const img of highRes.values())img.close();highRes.clear();
-    ctx=preview;factor=1;resetStack();render(0);main.inert=false;
+    ctx=preview;factor=1;resetStack();render(0);$("shots").inert=false;cancel.hidden=true;cancel.onclick=null;
+    for(const el of controls)el.disabled=false;
   }
 };
 if(core && location.port==="8766"){
