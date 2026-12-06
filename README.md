@@ -1,33 +1,39 @@
 # Gaudo Face Movie
 
-Der Name spielt mit Picasso → Picasa und Gaudí → Gaudo. Damit erinnert er an die Face Movies aus Picasa.
+Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It levels the eyes, aligns the face across shots, and morphs from one photo to the next. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
 
-Lokale Filmvorschau aus Fotos derselben Person. Zum Bauen wird eine Rust-Installation mit Cargo und rustup benötigt.
+## Start the studio
+
+Install Rust with Cargo and rustup, then run these commands from the project directory:
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
-python3 -m http.server 8000 --bind 127.0.0.1
-```
-
-Im Browser http://localhost:8000 öffnen. Mindestens zwei Fotos auswählen. Die Vorschau verwendet die Reihenfolge der Dateiliste des Browsers. Die App ermittelt Augen, Nase und Mund lokal mit den mitgelieferten face-api.js-Modellen (Version 0.22.2, Lizenz in models/LICENSE). Sie vergleicht Gesichtsmerkmale über die Serie und startet den Film automatisch, sobald mindestens zwei Bilder eindeutig zugeordnet sind. Gleich häufig auftretende Personen können ohne Referenz mehrdeutig bleiben. Unklare Fotos werden ausgelassen. Rust berechnet die Ausrichtung, Canvas zeichnet die Übergänge.
-
-## Personen aus Synology Photos importieren
-
-Nach dem WebAssembly-Build im Projektverzeichnis den lokalen Rust-Dienst starten.
-
-```sh
 cargo run --manifest-path server/Cargo.toml
 ```
 
-http://localhost:8766 öffnen. Standardmäßig sind die zehn neuesten Fotos vorausgewählt. Bei Bedarf die Anzahl ändern und auf „Import from Synology“ klicken. DSM-Adresse mit HTTP oder HTTPS eingeben, anmelden, die Person wählen und „Load photos“ anklicken. Bei einer gültigen Sitzung öffnet sich die Personenauswahl direkt. Bei HTTPS muss der Rechner dem NAS-Zertifikat vertrauen. „Advanced photo selection“ enthält Zeitraum, alternative Auswahlverfahren und den Filmstreifen. Über „Sign out“ die DSM-Sitzung beenden.
+Open [the local studio](http://localhost:8766). To preview local files with a static server instead, run the WebAssembly build above, then run `python3 -m http.server 8000 --bind 127.0.0.1` and open [the local preview](http://localhost:8000). Synology import, soundtrack analysis, and MP4 export require the Rust service.
 
-Der lokale Dienst vermittelt lesende Photos-Anfragen und die DSM-Anmeldung. HTTP überträgt die Anmeldung unverschlüsselt. Nach erfolgreicher Anmeldung merkt sich der Browser DSM-Adresse und Benutzername. Passwort und Einmalcode werden nur für die Anmeldung verwendet und nach dem Absenden aus dem Formular gelöscht. Die Sitzungskennung liegt im Session Storage des Tabs. Ein Reload stellt die DSM-Verbindung wieder her, sofern die Sitzung noch gültig ist. Abmelden entfernt den Eintrag. Die Photos-Schnittstellen sind inoffiziell dokumentiert und können je nach Paketversion abweichen.
+## Import photos
 
-## Schnittstudio und 4K-Export
+1. Choose how many photos to import. Gaudo defaults to the ten most recent photos of the person you select.
+2. Click **Import from Synology**. Enter the DSM address and your credentials, add a one-time code if required, and choose your personal or shared space. An existing session takes you directly to the list of people.
+3. Choose a person and click **Load photos**. Gaudo loads previews, checks available face positions from Synopticon and Synology Photos, and aligns the shots. Playback starts when at least two photos match.
 
-Die letzten N Fotos bis heute, eine über den Zeitraum verteilte Auswahl oder alle Aufnahmen lassen sich nach Aufnahmedatum eingrenzen. Bei lokalen Dateien dient das Änderungsdatum als Ersatz für ein fehlendes EXIF-Datum. Im Filmstreifen lassen sich Fotos ein- und ausschließen sowie verschieben. Mit „Auswahl vorschlagen“ werden die Einstellungen erneut auf den importierten Bildbestand angewendet. Für einen größeren Bestand die Fotos erneut importieren.
+For files on your computer, open **Import local photos** and choose at least two images. Gaudo uses the bundled face-api.js 0.22.2 models to locate facial landmarks and compare faces across photos. When two people appear equally often, open **Advanced photo selection** to choose the intended face. Unmatched photos are skipped. Rust calculates alignment, and Canvas draws the transitions. See the [face-api.js license](models/LICENSE).
 
-Der optionale MP3-Import verwendet FFmpeg und Python 3 mit NumPy, SciPy und librosa für die Beat-Erkennung. Musikstart und -ende bestimmen die Filmlänge. Übergänge enden auf nahe gelegenen Beats, bei fehlendem Beat regelmäßig. Ohne Musik dauert jede Aufnahme zwei Sekunden. Für den MP4-Export muss FFmpeg mit libx265 (und bei Musik AAC) im Suchpfad stehen. Das Studio exportiert 3840 × 2160 Pixel bei 24 Bildern pro Sekunde.
+The local service handles DSM sign-in and read-only photo requests. Both HTTP and HTTPS are supported. HTTP sends credentials unencrypted. For HTTPS, the computer running the service must trust the NAS certificate. The browser remembers the DSM address and username and clears the password and one-time code after submission. The session ID is kept in the tab’s session storage so it can be reused after a reload. **Sign out** removes it. Synology Photos API behavior can vary by package version.
 
-Synology liefert zunächst Vorschauen. Der Export lädt bei Bedarf für die ausgewählten Fotos eine größere Vorschau oder das Original. Der Renderer hält höchstens zwei dieser Detailbilder und den bisherigen Stapel auf einer gemeinsamen Fläche. Einzelbilder werden als Datenstrom an FFmpeg geschickt. Die temporären Exportdateien enthalten den Film und gegebenenfalls die Tonquelle.
+## Adjust the cut
+
+Open **Advanced photo selection** to filter by capture date, spread a selection across a date range, or choose shots manually. Local files use the modification date when the EXIF capture date is missing. **Prefer visually different photos** is enabled by default for selections spread across a date range.
+
+Use the filmstrip to include, exclude, or reorder photos. **Restore suggested selection** reapplies the current settings to the loaded photos. Import again to search a wider range.
+
+## Add music and export in 4K
+
+Without a soundtrack, each shot lasts two seconds. To cut to music, open **Soundtrack** and choose an MP3. Gaudo times transitions to nearby beats and uses evenly spaced cuts when it cannot find a stable beat. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
+
+For beat detection, install FFmpeg and Python 3 with NumPy, SciPy, and librosa. To export, put FFmpeg with libx265 support on your PATH. Exporting with music also requires AAC encoding support. Click **Export 4K MP4 · H.265** to render at 3840 × 2160 and 24 frames per second.
+
+Synology supplies previews during selection. Export fetches a larger preview or the original only when a selected shot needs more detail. The renderer keeps up to two detail images alongside the accumulated stack, streams frames to FFmpeg, and uses temporary disk space for the movie and optional soundtrack.
