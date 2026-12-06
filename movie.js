@@ -137,7 +137,7 @@ function prepare(p) {
     const args=[x-(ax+bx)/2,y-(ay+by)/2,bx-ax,by-ay];
     return [core.align_x(...args),core.align_y(...args)];
   });
-  p.fit=fitCamera([p]);
+
   log(p.name+" · eye-line rotation "+(-Math.atan2(by-ay,bx-ax)*180/Math.PI).toFixed(1)+"°");
 
 }
@@ -175,16 +175,10 @@ function fitCamera(items){
   const zoom=Math.min(936/(r-l),516/(b-t));
   return {zoom,x:480-zoom*(l+r)/2,y:270-zoom*(t+b)/2};
 }
-function between(a,b,u){
-  const t=core.ease(Math.min(1,Math.max(0,u)));
-  return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,zoom:a.zoom+(b.zoom-a.zoom)*t};
-}
 function applyEdit(order,selection){
   stopPlayback();pool=order;photos=selection;
   times=photos.length?timeline(photos.length):[];
   camera=fitCamera(photos);
-  // Both ends of a morph must contain both participating photos.
-  photos.forEach((p,i)=>{p.view=fitCamera(photos.slice(Math.max(0,i-1),i+2));});
   resetStack();if($("selection-options").open)editor(pool,photos,applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
   status.textContent=photos.length+" photos in the cut"+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
@@ -211,12 +205,9 @@ function render(time){
   const t=core.ease(phase);
   advanceStack(i);ctx.setTransform(factor,0,0,factor,0,0);
   ctx.fillStyle=$("bg").value;ctx.fillRect(0,0,960,540);
-  const base=camera, view=between(p.view,next.view,phase), ratio=view.zoom/base.zoom;
-  ctx.drawImage(cache,view.x-base.x*ratio,view.y-base.y*ratio,960*ratio,540*ratio);
-  camera=view;
-  layer(p,next,t,1,view.zoom);
-  if(t>0 && next!==p)layer(next,p,1-t,t,view.zoom);
-  camera=base;
+  ctx.drawImage(cache,0,0,960,540);
+  layer(p,next,t,1,camera.zoom);
+  if(t>0 && next!==p)layer(next,p,1-t,t,camera.zoom);
 }
 function startPlayback(){
   stopPlayback();playing=true;play.textContent="Stop preview";
@@ -240,18 +231,32 @@ $("mode").onchange=()=>{const mode=$("mode").value;
   $("photo-count").disabled=mode==="manual";
   $("count-label").textContent=mode==="recent"?"Most recent photos":mode==="manual"?"All photos in range":"Number of photos";
   review();};
-async function getDetail(p){
-  if(highRes.has(p))return;
+async function getDetail(p,attempted){
+  if(attempted.has(p))return;
+  attempted.add(p);
   const eyeDistance=Math.hypot(p.points[1][0]-p.points[0][0],p.points[1][1]-p.points[0][1]);
-  const ratio=p.fit.zoom*factor/eyeDistance;
+  const ratio=camera.zoom*factor/eyeDistance;
   if(ratio<=1)return;
   const width=Math.max(1,Math.ceil(p.image.width*ratio)),height=Math.max(1,Math.ceil(p.image.height*ratio));
-  const blob=p.file.fetchSource?await p.file.fetchSource(width,height):p.file;
-  let bitmap=await createImageBitmap(blob);
-  if(bitmap.width>width*1.05){
-    const smaller=await createImageBitmap(bitmap,{resizeWidth:width,resizeHeight:height});bitmap.close();bitmap=smaller;
+  const sources=p.file.exportSources ? p.file.exportSources(width,height) : [async()=>p.file];
+  for(const load of sources){
+    let bitmap;
+    try{
+      const blob=await load();
+      if(!blob)throw Error("Image unavailable");
+      bitmap=await createImageBitmap(blob);
+      const aspect=bitmap.width/bitmap.height;
+      if(Math.abs(aspect/(p.image.width/p.image.height)-1)>.02)
+        throw Error("Image proportions differ from the aligned preview");
+      if(bitmap.width>width*1.05){
+        const smaller=await createImageBitmap(bitmap,{resizeWidth:width,resizeHeight:height});
+        bitmap.close();bitmap=smaller;
+      }
+      highRes.set(p,bitmap);
+      return;
+    }catch(error){bitmap?.close();log(p.name+" · "+error.message);}
   }
-  highRes.set(p,bitmap);
+  log(p.name+" · exporting with the aligned "+p.image.width+"×"+p.image.height+" preview");
 }
 let downloadUrl;
 $("exportMovie").onclick=async()=>{
@@ -268,12 +273,13 @@ $("exportMovie").onclick=async()=>{
     times=timeline(photos.length);
     token=await (await send("start?start="+bounds()[0],song?.file)).text();
     factor=4;ctx=output.getContext("2d",{alpha:false});resetStack();
+    const attempted=new Set();
     const frames=Math.ceil(times.at(-1)*24);
     for(let n=0;n<frames;){
       const time=n/24,i=shotAt(time);advanceStack(i);
-      await getDetail(photos[i]);
+      await getDetail(photos[i],attempted);
       const end=times[i+1],morph=end-transition(i);
-      if(time>=morph && i+1<photos.length)await getDetail(photos[i+1]);
+      if(time>=morph && i+1<photos.length)await getDetail(photos[i+1],attempted);
       render(time);
       const stillEnd=i+1<photos.length?morph:end;
       const repeat=time<stillEnd?Math.max(1,Math.min(240,frames-n,Math.ceil(stillEnd*24)-n)):1;

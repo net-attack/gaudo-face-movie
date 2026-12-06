@@ -207,11 +207,16 @@ async fn api(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_owned();
-    if image && (mime.starts_with("image/") || mime.starts_with("application/octet-stream")) {
-        let bytes = response
+    let bytes = response
             .bytes()
             .await
             .map_err(|_| fail("Image transfer interrupted."))?;
+    let image_signature = bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(b"GIF8")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
+        || bytes.get(4..8) == Some(b"ftyp");
+    if image && (image_signature || mime.starts_with("image/")) {
         return Ok((
             [
                 ("content-type", "application/octet-stream"),
@@ -221,10 +226,10 @@ async fn api(
         )
             .into_response());
     }
-    let result: Value = response
-        .json()
-        .await
-        .map_err(|_| fail("Unexpected response from DSM."))?;
+    let result: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        fail(&format!("{api}.{method} returned unsupported data (type: {}, {} bytes).",
+            if mime.is_empty() { "unspecified" } else { &mime }, bytes.len()))
+    })?;
     if result["success"] != true || image {
         return Err(fail(&format!(
             "Synology returned error {}. Check your login, one-time code and Photos permissions.",

@@ -153,15 +153,15 @@ export function setupImport(loadPhotos, files, debug) {
           const file=new File([blob], item.filename || ("Photo " + id));
           file.taken=item.taken;
           const sessionSid=sid;
-          file.fetchSource=async (w,h)=>{
-            if(sid!==sessionSid) throw Error("The NAS session changed. Import your photos again.");
-            if(Math.max(w,h)<=1600 && thumb?.xl==="ready"){
-              const xl=await request({kind:"image",id,cache_key:String(thumb.cache_key ?? ""),size:"xl"},true);
-              if(xl) return xl;
-            }
-            const original=await request({kind:"original",id:item.id},true);
-            if(!original) throw Error("Original unavailable: "+file.name);
-            return original;
+          file.exportSources=(w,h)=>{
+            const load=operation=>async()=>{
+              if(sid!==sessionSid)throw Error("DSM session changed");
+              return request(operation,true);
+            };
+            const original=load({kind:"original",id:item.id});
+            if(["none","converting"].includes(thumb?.xl))return [original];
+            const xl=load({kind:"image",id,cache_key:String(thumb?.cache_key ?? ""),size:"xl"});
+            return Math.max(w,h)<=1600?[xl,original]:[original,xl];
           };
           selected.push(file);
           selectedIds.push(item.id);
