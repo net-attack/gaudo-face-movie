@@ -1,0 +1,222 @@
+use axum::{
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Router,
+};
+use serde::Deserialize;
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::DirBuilderExt,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+type Error = (StatusCode, String);
+fn error(s: impl ToString) -> Error {
+    (StatusCode::BAD_REQUEST, s.to_string())
+}
+struct Job {
+    id: String,
+    dir: PathBuf,
+    child: Child,
+    touched: Instant,
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+static JOB: Mutex<Option<Job>> = Mutex::new(None);
+#[derive(Deserialize, Default)]
+struct Options {
+    start: Option<f64>,
+    repeat: Option<u32>,
+}
+const BEATS: &str = include_str!("beats.py");
+
+fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Response, Error> {
+    let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("");
+    if !matches!(host, "localhost:8766" | "127.0.0.1:8766")
+        || h.get("origin").and_then(|x| x.to_str().ok()) != Some(format!("http://{host}").as_str())
+    {
+        return Err(error("Open the local studio to export."));
+    }
+    if action == "beats" {
+        let mut task = Command::new("python3")
+            .args(["-c", BEATS])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(error)?;
+        task.stdin.take().unwrap().write_all(&data).map_err(error)?;
+        let result = task.wait_with_output().map_err(error)?;
+        if !result.status.success() {
+            return Err(error(
+                "Music analysis failed. Check the MP3 and Python dependencies.",
+            ));
+        }
+        return Ok(([("content-type", "application/json")], result.stdout).into_response());
+    }
+    let mut slot = JOB.lock().map_err(|_| error("Encoder unavailable."))?;
+    if action == "start" {
+        if slot.is_some() {
+            return Err(error("An export is already running."));
+        }
+        let mut nonce = [0u8; 16];
+        fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut nonce))
+            .map_err(error)?;
+        let id = nonce.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let dir = std::env::temp_dir().join(format!("gaudo-{id}"));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(error)?;
+        let spawn = (|| -> std::io::Result<Child> {
+            let mut cmd = Command::new("ffmpeg");
+            cmd.args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "image2pipe",
+                "-framerate",
+                "24",
+                "-c:v",
+                "mjpeg",
+                "-i",
+                "pipe:0",
+            ]);
+            if !data.is_empty() {
+                fs::write(dir.join("music.mp3"), data)?;
+                cmd.args([
+                    "-ss",
+                    &q.start.unwrap_or(0.).max(0.).to_string(),
+                    "-f",
+                    "mp3",
+                    "-i",
+                ])
+                .arg(dir.join("music.mp3"))
+                .args([
+                    "-map",
+                    "0:v",
+                    "-map",
+                    "1:a",
+                    "-af",
+                    "apad",
+                    "-shortest",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                ]);
+            }
+            cmd.args([
+                "-c:v",
+                "libx265",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-tag:v",
+                "hvc1",
+                "-x265-params",
+                "pools=4:log-level=error",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(dir.join("film.mp4"))
+            .stdin(Stdio::piped())
+            .spawn()
+        })();
+        let child = spawn.map_err(|e| {
+            let _ = fs::remove_dir_all(&dir);
+            error(e)
+        })?;
+        *slot = Some(Job {
+            id: id.clone(),
+            dir,
+            child,
+            touched: Instant::now(),
+        });
+        return Ok(id.into_response());
+    }
+    let job = slot
+        .as_mut()
+        .filter(|j| Some(j.id.as_str()) == h.get("x-export").and_then(|x| x.to_str().ok()))
+        .ok_or_else(|| error("Export session not found."))?;
+    job.touched = Instant::now();
+    if action == "frame" {
+        let repeat = q.repeat.unwrap_or(1);
+        if !(1..=240).contains(&repeat) || !data.starts_with(&[255, 216]) {
+            return Err(error("Invalid video frame."));
+        }
+        for _ in 0..repeat {
+            job.child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(&data)
+                .map_err(error)?;
+        }
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    if action == "cancel" {
+        slot.take();
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    if action != "finish" {
+        return Err(error("Unknown export operation."));
+    }
+    let mut job = slot.take().unwrap();
+    drop(slot);
+    drop(job.child.stdin.take());
+    if !job.child.wait().map_err(error)?.success() {
+        return Err(error("FFmpeg could not finish encoding the film."));
+    }
+    Ok((
+        [("content-type", "video/mp4"), ("cache-control", "no-store")],
+        axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(
+            tokio::fs::File::from_std(fs::File::open(job.dir.join("film.mp4")).map_err(error)?),
+        )),
+    )
+        .into_response())
+}
+pub fn routes() -> Router<reqwest::Client> {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(60));
+        if let Ok(mut slot) = JOB.lock() {
+            if slot
+                .as_ref()
+                .is_some_and(|j| j.touched.elapsed() > Duration::from_secs(300))
+            {
+                slot.take();
+            }
+        }
+    });
+    Router::new()
+        .route(
+            "/api/export/{action}",
+            post(
+                |Path(action): Path<String>,
+                 h: HeaderMap,
+                 Query(q): Query<Options>,
+                 data: Bytes| async move {
+                    tokio::task::spawn_blocking(move || handle(action, h, q, data))
+                        .await
+                        .map_err(error)?
+                },
+            ),
+        )
+        .layer(DefaultBodyLimit::max(80 * 1024 * 1024))
+}

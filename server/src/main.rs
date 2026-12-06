@@ -1,0 +1,487 @@
+mod export;
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use reqwest::{Client, Url};
+use serde::Deserialize;
+use serde_json::Value;
+use std::io::Write;
+use std::{process::Stdio, time::Duration};
+
+#[derive(Deserialize)]
+struct Request {
+    nas: String,
+    #[serde(default)]
+    sid: String,
+    #[serde(default)]
+    team: bool,
+    operation: Operation,
+}
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Operation {
+    Login {
+        account: String,
+        password: String,
+        otp: String,
+    },
+    People {
+        offset: u32,
+    },
+    Items {
+        person_id: u64,
+        #[serde(default)]
+        descending: bool,
+        offset: u32,
+        limit: u32,
+    },
+    Image {
+        id: u64,
+        cache_key: String,
+        size: String,
+    },
+    Original {
+        id: u64,
+    },
+    Logout,
+}
+type Failure = (StatusCode, String);
+fn fail(message: &str) -> Failure {
+    (StatusCode::BAD_REQUEST, message.into())
+}
+
+async fn api(
+    State(client): State<Client>,
+    headers: HeaderMap,
+    Json(r): Json<Request>,
+) -> Result<Response, Failure> {
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let origin = headers
+        .get("origin")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !matches!(host, "localhost:8766" | "127.0.0.1:8766") || origin != format!("http://{host}") {
+        return Err(fail("Open the local studio on port 8766."));
+    }
+    let base = Url::parse(&r.nas).map_err(|_| fail("Invalid DSM address."))?;
+    if !matches!(base.scheme(), "http" | "https")
+        || base.host().is_none()
+        || !base.username().is_empty()
+        || base.password().is_some()
+        || base.path() != "/"
+        || base.query().is_some()
+        || base.fragment().is_some()
+    {
+        return Err(fail(
+            "Enter the HTTP or HTTPS address of DSM with its port and no path.",
+        ));
+    }
+    let prefix = if r.team { "SYNO.FotoTeam" } else { "SYNO.Foto" };
+    let mut params = Vec::<(&str, String)>::new();
+    let image = matches!(
+        &r.operation,
+        Operation::Image { .. } | Operation::Original { .. }
+    );
+    let (api, method, version) = match r.operation {
+        Operation::Login {
+            account,
+            password,
+            otp,
+        } => {
+            params.extend([
+                ("account", account),
+                ("passwd", password),
+                ("format", "sid".into()),
+                ("session", "Gaudo".into()),
+            ]);
+            if !otp.is_empty() {
+                params.push(("otp_code", otp));
+            }
+            ("SYNO.API.Auth".into(), "login", "6")
+        }
+        Operation::People { offset } => {
+            params.extend([("offset", offset.to_string()), ("limit", "100".into())]);
+            (format!("{prefix}.Browse.Person"), "list", "1")
+        }
+        Operation::Items {
+            person_id,
+            descending,
+            offset,
+            limit,
+        } => {
+            if !(1..=100).contains(&limit) {
+                return Err(fail("Invalid page size."));
+            }
+            params.extend([
+                ("person_id", person_id.to_string()),
+                ("offset", offset.to_string()),
+                ("limit", limit.to_string()),
+                ("type", "photo".into()),
+                ("sort_by", "takentime".into()),
+                (
+                    "sort_direction",
+                    if descending { "desc" } else { "asc" }.into(),
+                ),
+                (
+                    "additional",
+                    r#"["thumbnail","person","resolution","orientation"]"#.into(),
+                ),
+            ]);
+            (format!("{prefix}.Browse.Item"), "list", "1")
+        }
+        Operation::Image {
+            id,
+            cache_key,
+            size,
+        } => {
+            if !matches!(size.as_str(), "xl" | "m" | "sm") {
+                return Err(fail("Invalid preview size."));
+            }
+            params.extend([
+                ("id", id.to_string()),
+                ("cache_key", cache_key),
+                ("type", "unit".into()),
+                ("size", size),
+            ]);
+            (format!("{prefix}.Thumbnail"), "get", "1")
+        }
+        Operation::Original { id } => {
+            params.extend([
+                ("item_id", format!("[{id}]")),
+                ("force_download", "true".into()),
+            ]);
+            (format!("{prefix}.Download"), "download", "1")
+        }
+        Operation::Logout => {
+            params.push(("session", "Gaudo".into()));
+            ("SYNO.API.Auth".into(), "logout", "6")
+        }
+    };
+    if method != "login" {
+        if r.sid.is_empty() {
+            return Err(fail("Sign in again."));
+        }
+        if !image {
+            params.push(("_sid", r.sid.clone()));
+        }
+    }
+    params.extend([
+        ("api", api.clone()),
+        ("method", method.into()),
+        ("version", version.into()),
+    ]);
+    let endpoint = base.join("/webapi/entry.cgi").unwrap();
+    let request = if image {
+        client
+            .get(endpoint)
+            .header("cookie", format!("id={}", r.sid))
+            .query(&params)
+    } else {
+        client.post(endpoint).form(&params)
+    };
+    let response = request.send().await.map_err(|_| {
+        fail("DSM could not be reached. Check the address, port and HTTPS certificate.")
+    })?;
+    if image && response.status() == StatusCode::NOT_FOUND {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "Preview unavailable (HTTP 404).".into(),
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(fail(&format!(
+            "{api}.{method} returned HTTP {}.",
+            response.status().as_u16()
+        )));
+    }
+    let mime = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    if image && (mime.starts_with("image/") || mime.starts_with("application/octet-stream")) {
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|_| fail("Image transfer interrupted."))?;
+        return Ok((
+            [
+                ("content-type", "application/octet-stream"),
+                ("cache-control", "no-store"),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    let result: Value = response
+        .json()
+        .await
+        .map_err(|_| fail("Unexpected response from DSM."))?;
+    if result["success"] != true || image {
+        return Err(fail(&format!(
+            "Synology returned error {}. Check your login, one-time code and Photos permissions.",
+            result["error"]["code"]
+        )));
+    }
+    Ok((
+        [("cache-control", "no-store")],
+        Json(result["data"].clone()),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct SynopticonLookup {
+    space: String,
+    person_id: u64,
+    photo_ids: Vec<u64>,
+}
+
+async fn synopticon_faces(
+    headers: HeaderMap,
+    Json(input): Json<SynopticonLookup>,
+) -> Result<Json<Value>, Failure> {
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let origin = headers
+        .get("origin")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !matches!(host, "localhost:8766" | "127.0.0.1:8766") || origin != format!("http://{host}") {
+        return Err(fail("Open the local studio on port 8766."));
+    }
+    if !matches!(input.space.as_str(), "personal" | "shared") || input.photo_ids.len() > 500 {
+        return Err(fail("Invalid Synopticon selection."));
+    }
+    let script = r#"import json,sqlite3,sys,struct,math
+r=json.load(sys.stdin)
+ids=r['photo_ids']
+if not ids: print('{}'); raise SystemExit
+p='/home/don/repos/synopticon/data/synopticon.db'
+c=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
+marks=','.join('?' for _ in ids)
+rows=c.execute('SELECT photo_id,x1,y1,x2,y2 FROM syno_faces WHERE space=? AND person_id=? AND photo_id IN ('+marks+') ORDER BY photo_id', [r['space'],r['person_id'],*ids]).fetchall()
+out={}
+for photo,x1,y1,x2,y2 in rows:
+    if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1): continue
+    entry={'box':[x1,y1,x2-x1,y2-y1]}
+    out[str(photo)]=entry
+    best=0.3
+    for x,y,w,h,blob,W,H in c.execute("SELECT f.x,f.y,f.w,f.h,f.landmarks,p.width,p.height FROM faces f JOIN photos p ON p.space=f.space AND p.id=f.photo_id WHERE f.space=? AND f.photo_id=? AND length(f.landmarks)=40",(r['space'],photo)):
+        if not W or not H: continue
+        inter=max(0,min(x2,(x+w)/W)-max(x1,x/W))*max(0,min(y2,(y+h)/H)-max(y1,y/H))
+        area=(x2-x1)*(y2-y1)+w*h/(W*H)-inter
+        score=inter/area if area>0 else 0
+        if score<=best: continue
+        a,b,d,e,n,m,l,k,q,t=struct.unpack('<10f',blob)
+        points=[[a/W,b/H],[d/W,e/H],[n/W,m/H],[(l+q)/(2*W),(k+t)/(2*H)]]
+        if a<d and all(math.isfinite(v) and 0<=v<=1 for point in points for v in point):
+            entry['points']=points
+            best=score
+print(json.dumps(out))"#;
+    let mut child = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| fail("Could not open the Synopticon database."))?;
+    let body=serde_json::to_vec(&serde_json::json!({"space":input.space,"person_id":input.person_id,"photo_ids":input.photo_ids})).map_err(|_|fail("Invalid Synopticon request."))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&body)
+            .map_err(|_| fail("Synopticon request failed."))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|_| fail("Synopticon lookup failed."))?;
+    if !output.status.success() {
+        return Err(fail("Synopticon database lookup failed."));
+    }
+    let result: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| fail("Synopticon returned invalid face data."))?;
+    Ok(Json(result))
+}
+
+#[tokio::main]
+async fn main() {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(45))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let app = Router::new()
+        .merge(export::routes())
+        .route(
+            "/brand/banner.webp",
+            get(|| async {
+                (
+                    [("content-type", "image/webp")],
+                    include_bytes!("../../brand/banner.webp").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/brand/icon.png",
+            get(|| async {
+                (
+                    [("content-type", "image/png")],
+                    include_bytes!("../../brand/icon.png").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/exifr.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../models/exifr.js"),
+                )
+            }),
+        )
+        .route(
+            "/studio.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../studio.js"),
+                )
+            }),
+        )
+        .route(
+            "/",
+            get(|| async { axum::response::Html(include_str!("../../index.html")) }),
+        )
+        .route(
+            "/movie.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../movie.js"),
+                )
+            }),
+        )
+        .route(
+            "/synology.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../../synology.js"),
+                )
+            }),
+        )
+        .route(
+            "/target/wasm32-unknown-unknown/release/gaudo_face_movie.wasm",
+            get(|| async {
+                (
+                    [("content-type", "application/wasm")],
+                    include_bytes!(
+                        "../../target/wasm32-unknown-unknown/release/gaudo_face_movie.wasm"
+                    )
+                    .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/recognition.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_bytes!("../../recognition.js").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face-api.min.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_bytes!("../../models/face-api.min.js").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face_landmark_68_model-shard1",
+            get(|| async {
+                (
+                    [("content-type", "application/octet-stream")],
+                    include_bytes!("../../models/face_landmark_68_model-shard1").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face_landmark_68_model-weights_manifest.json",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    include_bytes!("../../models/face_landmark_68_model-weights_manifest.json")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face_recognition_model-shard1",
+            get(|| async {
+                (
+                    [("content-type", "application/octet-stream")],
+                    include_bytes!("../../models/face_recognition_model-shard1").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face_recognition_model-shard2",
+            get(|| async {
+                (
+                    [("content-type", "application/octet-stream")],
+                    include_bytes!("../../models/face_recognition_model-shard2").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/face_recognition_model-weights_manifest.json",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    include_bytes!("../../models/face_recognition_model-weights_manifest.json")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/tiny_face_detector_model-shard1",
+            get(|| async {
+                (
+                    [("content-type", "application/octet-stream")],
+                    include_bytes!("../../models/tiny_face_detector_model-shard1").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/models/tiny_face_detector_model-weights_manifest.json",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    include_bytes!("../../models/tiny_face_detector_model-weights_manifest.json")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route("/api/synology", post(api))
+        .route("/api/synopticon/faces", post(synopticon_faces))
+        .with_state(client);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:8766")
+        .await
+        .expect("Port 8766 is already in use");
+    axum::serve(listener, app).await.unwrap();
+}

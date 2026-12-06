@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="128x128" href="/brand/icon.png">
+<title>Gaudo Face Movie</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171817;color:#faf7ed;font:17px/1.5 "DM Sans",system-ui,sans-serif}main{max-width:980px;margin:auto;padding:2rem 1rem}h1{font-size:clamp(2rem,6vw,4rem);margin:0 0 1rem}canvas{display:block;width:100%;height:auto;background:#242522;margin:1rem 0;touch-action:manipulation}button,input{font:inherit}button{background:#e2ebaa;color:#191b12;border:0;border-radius:.4rem;padding:.45rem 1rem}button:disabled{opacity:.45}p{min-height:1.5em}
+.face-choice{display:inline-grid;margin:.5rem;text-align:center;gap:.3rem;cursor:pointer;position:relative;z-index:2;pointer-events:auto;min-width:180px;padding:.5rem} .face-choice:hover{outline:3px solid #e2ebaa}.face-choice canvas{width:160px;margin:0;pointer-events:none}#face-choices{padding:.5rem 0;position:relative;z-index:2;pointer-events:auto}details{margin-top:1rem}fieldset{display:grid;gap:.6rem;max-width:32rem}fieldset label{display:grid}summary{cursor:pointer}select{font:inherit}body{background:#101718;color:#f1f3eb}main{max-width:1180px}h1{font-family:"Barlow Condensed",system-ui;letter-spacing:-.06em}section,details{background:#192324;border:1px solid #354243;border-radius:12px;padding:1rem;margin:1rem 0}fieldset{border:0}input,select{background:#101718;color:inherit;border:1px solid #546161;border-radius:6px;padding:.4rem}button{cursor:pointer;font-weight:600}button:disabled{cursor:default}#screen{border-radius:8px;background:#000}.tools{display:flex;align-items:end;gap:1rem;flex-wrap:wrap}.tools label{display:grid;gap:.25rem;font-size:.88rem}#shots{display:flex;overflow:auto;gap:.55rem;padding:.7rem 0}#shots article{flex:0 0 145px;border:1px solid #455552;padding:.4rem;border-radius:7px}article canvas{height:66px;object-fit:contain;margin:.2rem 0}article small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}article button{padding:.15rem .5rem}progress{accent-color:#c5e589}.brand{line-height:0}.brand img{display:block;width:100%;height:auto;border-radius:12px}</style><main><h1 class="brand"><img src="/brand/banner.webp" width="1200" height="400" alt="Gaudo Face Movie"></h1>
+<section><h2>Import photos</h2>
+<div id="synology" hidden><div class="tools"><label><span id="count-label">Most recent photos</span><input id="photo-count" required type="number" min="2" step="1" value="10"></label>
+<button id="start-import" aria-controls="nas-steps" aria-expanded="false">Import from Synology</button></div>
+<div id="nas-steps" hidden>
+<form id="connection" autocomplete="off"><fieldset><legend>Connect your NAS</legend>
+<label>DSM address (HTTP or HTTPS) <input name="nas" type="url" required placeholder="https://nas.example.de:5001"></label>
+<label>Username <input name="account" autocomplete="off" required></label>
+<label>Password <input name="password" type="password" autocomplete="off" required></label>
+<label>One-time code (optional) <input name="otp" autocomplete="off"></label>
+<label>Space <select name="space"><option value="personal">Personal</option><option value="team">Shared</option></select></label>
+<button>Connect</button></fieldset></form>
+<div id="session" hidden><label>Person <select id="people"></select></label>
+
+<button id="import">Load photos</button> <button id="logout">Sign out</button></div>
+<p role="status" id="nas-status"></p></div></div>
+<details id="local-import"><summary>Import local photos</summary><label>Choose local photos <input id="files" type="file" multiple accept="image/*" disabled></label></details>
+</section>
+<section><h2>Film settings</h2><details><summary>Soundtrack</summary><div class="tools">
+<label>Soundtrack (optional MP3)<input id="music" type="file" accept=".mp3,audio/mpeg"></label><button id="silent">Remove soundtrack</button>
+</div><p id="songInfo">No soundtrack · two seconds per photo</p></details>
+<details id="selection-options"><summary>Advanced photo selection</summary>
+<div class="tools"><label>Selection method<select id="mode"><option value="recent" selected>Most recent N photos</option><option value="spread">N photos across the date range</option><option value="manual">Choose manually from the date range</option></select></label><label>Taken from <input id="fromDate" type="date"></label><label>Taken through <input id="toDate" type="date"></label></div><label><input id="diverse" type="checkbox" checked> Prefer visually different photos</label>
+<p>Changes update the cut using loaded photos. Import again to search a wider range.</p>
+<button id="auto">Restore suggested selection</button>
+<div id="face-choices" hidden aria-label="Detected people"></div>
+<div id="shots"></div></details>
+<details><summary>Advanced film settings</summary><div class="tools">
+<label>Audio start (s)<input id="songStart" type="number" min="0" value="0" step=".1"></label>
+<label>Audio end (s)<input id="songEnd" type="number" min="0" step=".1" placeholder="End of track"></label>
+<label>Background<input id="bg" type="color" value="#000000"></label>
+</div></details></section>
+<p id="status" role="status">Loading image processor …</p>
+<label id="phase" for="progress">Ready</label> <progress id="progress" max="1" value="0"></progress>
+<details><summary>Activity log</summary><pre id="trace" style="max-height:14rem;overflow:auto;white-space:pre-wrap"></pre></details>
+<canvas id="screen" width="960" height="540"></canvas>
+<button disabled id="exportMovie">Export 4K MP4 · H.265</button> <a id="download" hidden download="gaudo-face-movie.mp4">Download MP4</a> <button id="play" disabled>Play preview</button>
+</main><script src="models/exifr.js"></script><script src="models/face-api.min.js"></script><script type="module" src="movie.js"></script></html>
