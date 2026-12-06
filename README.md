@@ -1,6 +1,6 @@
 # Gaudo Face Movie
 
-Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It levels the eyes, aligns the face across shots, and morphs from one photo to the next. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
+Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It aligns both eyes, the nose, and the mouth during each morph. The renderer follows the displayed photo orientation and limits additional tilt correction to 15 degrees so the scene stays upright. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
 
 ## Start the studio
 
@@ -21,6 +21,8 @@ Open [the local studio](http://localhost:8766). To preview local files with a st
 3. Choose a person and click **Load photos**. Gaudo loads previews, checks available face positions from Synopticon and Synology Photos, and aligns the shots. Playback starts when at least two photos match.
 
 For files on your computer, open **Import local photos** and choose at least two images. Gaudo uses the bundled face-api.js 0.22.2 models to locate facial landmarks and compare faces across photos. When two people appear equally often, open **Advanced photo selection** to choose the intended face. Unmatched photos are skipped. Rust calculates alignment, and Canvas draws the transitions. See the [face-api.js license](models/LICENSE).
+
+During import, Gaudo checks the first DSM photo page against the local Synopticon SQLite catalog. A matching catalog supplies capture dates and preview identifiers for the rest of the selection. If the index is missing or the checks disagree, Gaudo continues paging through DSM. The activity log shows which source was used.
 
 The local service handles DSM sign-in and read-only photo requests. Both HTTP and HTTPS are supported. HTTP sends credentials unencrypted. For HTTPS, the computer running the service must trust the NAS certificate. The browser remembers the DSM address and username and clears the password and one-time code after submission. The session ID is kept in the tab’s session storage so it can be reused after a reload. **Sign out** removes it. Synology Photos API behavior can vary by package version.
 

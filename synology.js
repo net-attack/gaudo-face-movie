@@ -66,7 +66,9 @@ export function setupImport(loadPhotos, files, debug) {
       const {list} = await request({kind:"people", offset});
       if (!Array.isArray(list)) throw Error("DSM did not return a list of people.");
       for (const person of list) {
-        people.add(new Option(person.name || ("Unnamed person " + person.id), person.id));
+        const option=new Option(person.name || ("Unnamed person " + person.id),person.id);
+        if(Number.isSafeInteger(person.item_count))option.dataset.count=person.item_count;
+        people.add(option);
       }
       if (list.length < 100) break;
     }
@@ -125,15 +127,17 @@ export function setupImport(loadPhotos, files, debug) {
     const catalog=[];
     const descending=document.querySelector("#mode").value==="recent";
     for(let offset=0;;) {
-      message.textContent="Reading capture dates · "+offset+" entries";
-      const {list}=await request({kind:"items", person_id:Number(people.value),offset,limit:100,descending});
+      message.textContent=offset?"Reading DSM catalog · "+offset+" entries":"Checking the local Synopticon capture-date index …";
+      const {list,indexed,synced}=await request({kind:"items", person_id:Number(people.value),offset,limit:100,descending,
+        indexed:offset===0,expected:Number(people.selectedOptions[0]?.dataset.count)||null});
+      if(!offset)debug.log(indexed?"Capture dates from Synopticon SQLite · indexed "+new Date(synced*1000).toLocaleString("en"):"Using live DSM metadata · no matching complete local index");
       if(!Array.isArray(list)) throw Error("DSM did not return a photo list.");
       const previous=seen.size;
       for(const item of list) if(!seen.has(item.id)){
         seen.add(item.id); catalog.push({...item,taken:Number(item.time)*1000});
       }
       offset+=list.length;
-      if(list.length<100 || seen.size===previous || (descending && debug.candidates(catalog).length>=count)) break;
+      if(indexed || list.length<100 || seen.size===previous || (descending && debug.candidates(catalog).length>=count)) break;
     }
     const candidates=debug.candidates(catalog);
     debug.log(catalog.length+" entries · "+candidates.length+" previews requested");

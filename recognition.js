@@ -38,7 +38,10 @@ export async function detect(image, region) {
 export async function fromBox(image, box, storedPoints) {
   if(storedPoints?.length===4){
     const points=storedPoints.map(([x,y])=>[x*image.width,y*image.height]);
-    if(points.every(([x,y])=>Number.isFinite(x+y)) && points[1][0]>points[0][0]+1)
+    const [left,right,nose,mouth]=points;
+    const eyeY=(left[1]+right[1])/2;
+    if(points.every(([x,y])=>Number.isFinite(x+y)) && right[0]>left[0]+1
+      && Math.abs(right[1]-left[1])<right[0]-left[0] && mouth[1]>eyeY && nose[1]<mouth[1])
       return {box,points,source:"Frame-checked Synopticon landmarks"};
   }
   const candidates=(await detect(image,box)).map(face=>({face,score:overlap(face.box,box)})).sort((a,b)=>b.score-a.score);

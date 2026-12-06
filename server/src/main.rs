@@ -33,6 +33,9 @@ enum Operation {
         offset: u32,
     },
     Items {
+        #[serde(default)]
+        indexed: bool,
+        expected: Option<u64>,
         person_id: u64,
         #[serde(default)]
         descending: bool,
@@ -89,6 +92,7 @@ async fn api(
         &r.operation,
         Operation::Image { .. } | Operation::Original { .. }
     );
+    let mut catalog_lookup = None;
     let (api, method, version) = match r.operation {
         Operation::Login {
             account,
@@ -111,11 +115,12 @@ async fn api(
             (format!("{prefix}.Browse.Person"), "list", "1")
         }
         Operation::Items {
-            person_id,
+            indexed, expected, person_id,
             descending,
             offset,
             limit,
         } => {
+            if indexed && offset == 0 { catalog_lookup = Some((person_id,expected)); }
             if !(1..=100).contains(&limit) {
                 return Err(fail("Invalid page size."));
             }
@@ -240,6 +245,22 @@ async fn api(
             "Synology returned error {}. Check your login, one-time code and Photos permissions.",
             result["error"]["code"]
         )));
+    }
+    if let Some((person, expected)) = catalog_lookup {
+        let input = serde_json::json!({"person":person, "expected":expected,
+            "space":if r.team {"shared"}else{"personal"}, "nas_host":base.host_str(),
+            "live":result["data"]["list"]});
+        let catalog = tokio::task::spawn_blocking(move || -> Option<Value> {
+            let mut child = std::process::Command::new("/home/don/repos/synopticon/.venv/bin/python")
+                .args(["-B","-c",include_str!("capture_dates.py")])
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+            child.stdin.take()?.write_all(input.to_string().as_bytes()).ok()?;
+            let output=child.wait_with_output().ok()?;
+            serde_json::from_slice(&output.stdout).ok()
+        }).await.ok().flatten();
+        if let Some(data)=catalog.filter(|v| v["indexed"].as_bool()==Some(true)) {
+            return Ok(([("cache-control","no-store")],Json(data)).into_response());
+        }
     }
     Ok((
         [("cache-control", "no-store")],

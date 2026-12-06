@@ -132,17 +132,46 @@ function selectGroup(group,decoded,total) {
 function prepare(p) {
   const [[ax,ay],[bx,by]] = p.points;
   const w=p.image.width, h=p.image.height;
+  const eyeDistance=Math.hypot(bx-ax,by-ay);
+  const tilt=Math.atan2(by-ay,bx-ax);
+  // Respect the displayed orientation even for reclining faces and steep landmark estimates.
+  const roll=Math.max(-Math.PI/12,Math.min(Math.PI/12,tilt));
+  const dx=eyeDistance*Math.cos(roll),dy=eyeDistance*Math.sin(roll);
   p.vertices=[[0,0],[w,0],[w,h],[0,h],...p.points];
+  p.triangles=faceMesh(p.vertices);
   p.world=p.vertices.map(([x,y]) => {
-    const args=[x-(ax+bx)/2,y-(ay+by)/2,bx-ax,by-ay];
+    const args=[x-(ax+bx)/2,y-(ay+by)/2,dx,dy];
     return [core.align_x(...args),core.align_y(...args)];
   });
 
-  log(p.name+" · eye-line rotation "+(-Math.atan2(by-ay,bx-ax)*180/Math.PI).toFixed(1)+"°");
+  log(p.name+" · eye-line rotation "+(-roll*180/Math.PI).toFixed(1)+"°");
 
 }
 
-const triangles=[[0,1,5],[0,5,4],[1,2,5],[2,7,5],[2,3,7],[3,4,7],[3,0,4],[4,5,6],[4,6,7],[5,7,6]];
+// Insert landmarks into the photo rectangle using Delaunay triangulation.
+// A fixed eye-nose-mouth topology can overlap when the nose is outside the eye-mouth triangle.
+function faceMesh(vertices){
+  let mesh=[[0,1,2],[0,2,3]];
+  for(let i=4;i<vertices.length;i++){
+    const [x,y]=vertices[i],boundary=new Map(),remaining=[];
+    for(const tri of mesh){
+      const [[ax,ay],[bx,by],[cx,cy]]=tri.map(j=>[vertices[j][0]-x,vertices[j][1]-y]);
+      const inCircle=(ax*ax+ay*ay)*(bx*cy-by*cx)
+        -(bx*bx+by*by)*(ax*cy-ay*cx)+(cx*cx+cy*cy)*(ax*by-ay*bx);
+      if(inCircle < 0){remaining.push(tri);continue;}
+      for(let j=0;j<3;j++){
+        const a=tri[j],b=tri[(j+1)%3],key=Math.min(a,b)*vertices.length+Math.max(a,b);
+        if(boundary.has(key))boundary.delete(key);else boundary.set(key,[a,b]);
+      }
+    }
+    for(const [a,b] of boundary.values()){
+      const [ax,ay]=vertices[a],[bx,by]=vertices[b];
+      if((bx-ax)*(y-ay)-(by-ay)*(x-ax)>0)remaining.push([a,b,i]);
+    }
+    mesh=remaining;
+  }
+  return mesh;
+}
 function triangle(photo,src,dst) {
   const [[x,y],[x1,y1],[x2,y2]]=src;
   const [[u,v],[u1,v1],[u2,v2]]=dst;
@@ -172,7 +201,7 @@ function layer(p, target, progress, opacity, view) {
     return [view.x+view.zoom*(x+t*(target.world[i][0]-x)),view.y+view.zoom*(y+t*(target.world[i][1]-y))];
   });
   ctx.globalAlpha=opacity;
-  for(const ids of triangles) triangle(p,ids.map(i=>p.vertices[i]),ids.map(i=>dst[i]));
+  for(const ids of p.triangles) triangle(p,ids.map(i=>p.vertices[i]),ids.map(i=>dst[i]));
   ctx.globalAlpha=1;
 }
 function resetStack(){
