@@ -39,6 +39,8 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 struct Options {
     start: Option<f64>,
     repeat: Option<u32>,
+    duration: Option<f64>,
+    audio_length: Option<f64>,
 }
 const BEATS: &str = include_str!("beats.py");
 
@@ -111,13 +113,17 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
                     "-map",
                     "1:a",
                     "-af",
-                    "apad",
+                    &q.audio_length.filter(|s| s.is_finite() && *s>0.)
+                        .map_or_else(|| "apad".to_string(), |s| format!("atrim=duration={s},apad")),
                     "-shortest",
                     "-c:a",
                     "aac",
                     "-b:a",
                     "192k",
                 ]);
+            }
+            if let Some(duration)=q.duration.filter(|s| s.is_finite() && *s>0.) {
+                cmd.args(["-t", &duration.to_string()]);
             }
             cmd.args([
                 "-c:v",

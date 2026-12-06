@@ -32,7 +32,7 @@ Use the filmstrip to include, exclude, or reorder photos. **Restore suggested se
 
 ## Add music and export in 4K
 
-Without a soundtrack, each shot lasts two seconds. To cut to music, open **Soundtrack** and choose an MP3. Gaudo times transitions to nearby beats and uses evenly spaced cuts when it cannot find a stable beat. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
+In **Film timing**, enter the total movie length and transition length in seconds. Use zero for straight cuts. Leave the fields empty for automatic timing. By default, each shot lasts two seconds without music. The timeline rounds to 24 fps and reserves at least one frame per photo. Short shots cap the transition length. A custom duration trims the selected soundtrack or continues in silence after it ends. To cut to music, open **Soundtrack** and choose an MP3. Gaudo times transitions to nearby beats and uses evenly spaced cuts when it cannot find a stable beat. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
 
 For beat detection, install FFmpeg and Python 3 with NumPy, SciPy, and librosa. To export, put FFmpeg with libx265 support on your PATH. Exporting with music also requires AAC encoding support. Click **Export 4K MP4 · H.265** to render at 3840 × 2160 and 24 frames per second.
 

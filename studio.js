@@ -66,13 +66,19 @@ export function suggested(pool){
   return result;
 }
 export function timeline(n){
-  const [a,b]=bounds(), duration=song?b-a:2*n;
+  const [a,b]=bounds();
+  const requested=$("filmSeconds").valueAsNumber;
+  const seconds=Number.isFinite(requested) && requested>0?requested:(song?b-a:2*n);
+  // Allocate at least one video frame per selected photo.
+  const frames=Math.max(n,Math.round(seconds*24)),duration=frames/24;
   const beats=song?song.beats.filter(x=>x>a && x<b).map(x=>x-a):[];
   const times=[0];
   for(let i=1;i<n;i++){
     const ideal=duration*i/n, radius=.45*duration/n;
     const valid=beats.filter(x=>Math.abs(x-ideal)<radius);
-    times.push(valid.length?valid.reduce((x,y)=>Math.abs(x-ideal)<Math.abs(y-ideal)?x:y):ideal);
+    const cut=valid.length?valid.reduce((x,y)=>Math.abs(x-ideal)<Math.abs(y-ideal)?x:y):ideal;
+    const frame=Math.max(Math.round(times.at(-1)*24)+1,Math.min(frames-(n-i),Math.round(cut*24)));
+    times.push(frame/24);
   }
   times.push(duration);return times;
 }
@@ -111,6 +117,6 @@ export function musicUI(change,log){
       change();
     }catch(error){if(run===generation){$("songInfo").textContent=error.message;log(error.message);change();}}
   };
-  $("silent").onclick=()=>{clear();$("music").value="";$("songInfo").textContent="No soundtrack · two seconds per photo";change();};
+  $("silent").onclick=()=>{clear();$("music").value="";$("songInfo").textContent="No soundtrack";change();};
   for(const id of ["songStart","songEnd"])$(id).onchange=change;
 }

@@ -158,6 +158,15 @@ function triangle(photo,src,dst) {
 }
 
 function layer(p, target, progress, opacity, view) {
+  if(progress===0 || p===target){
+    const [[x,y],[rightX,rightY],,[leftX,leftY]]=p.world;
+    const {width,height}=p.image;
+    ctx.save();ctx.globalAlpha=opacity;
+    ctx.transform(view.zoom*(rightX-x)/width,view.zoom*(rightY-y)/width,
+      view.zoom*(leftX-x)/height,view.zoom*(leftY-y)/height,view.x+view.zoom*x,view.y+view.zoom*y);
+    ctx.drawImage(highRes.get(p)||p.image,0,0,width,height);ctx.restore();
+    return;
+  }
   const dst=p.world.map(([x,y],i)=>{
     const t=i<4?0:progress;
     return [view.x+view.zoom*(x+t*(target.world[i][0]-x)),view.y+view.zoom*(y+t*(target.world[i][1]-y))];
@@ -199,10 +208,15 @@ function shotAt(time){
   let i=0;while(i+1<photos.length && time>=times[i+1])i++;
   return i;
 }
-function transition(i){return Math.min(1,(times[i+1]-times[i])*.5);}
+function transition(i){
+  if(i===photos.length-1)return 0;
+  const shot=times[i+1]-times[i],requested=$("morphSeconds").valueAsNumber;
+  return Number.isFinite(requested)?Math.max(0,Math.min(requested,shot)):Math.min(1,shot*.5);
+}
 function render(time){
   const i=shotAt(time),p=photos[i],next=photos[Math.min(i+1,photos.length-1)];
-  const phase=Math.min(1,Math.max(0,1-(times[i+1]-time)/transition(i)));
+  const morph=transition(i);
+  const phase=morph?Math.min(1,Math.max(0,1-(times[i+1]-time)/morph)):0;
   const t=core.ease(phase);
   advanceStack(i);ctx.setTransform(factor,0,0,factor,0,0);
   ctx.fillStyle=$("bg").value;ctx.fillRect(0,0,960,540);
@@ -222,10 +236,11 @@ function render(time){
 }
 function startPlayback(){
   stopPlayback();playing=true;play.textContent="Stop preview";
-  const start=performance.now(), [offset]=bounds();
+  const start=performance.now(), [offset,audioEnd]=bounds();
   if(song){player.currentTime=offset;player.play().catch(()=>{if(playing)log("The browser blocked audio playback. Press Play preview to enable sound.");});}
   function tick(now){
-    const elapsed=song&&!player.paused?Math.max(0,player.currentTime-offset):Math.max(0,(now-start)/1000);
+    const elapsed=Math.max(0,(now-start)/1000);
+    if(song && elapsed>=audioEnd-offset && !player.paused)player.pause();
     render(elapsed);status.textContent="Photo "+(shotAt(elapsed)+1)+" of "+photos.length+" · "+elapsed.toFixed(1)+" s";
     if(elapsed<times.at(-1))frame=requestAnimationFrame(tick);else stopPlayback();
   }
@@ -236,6 +251,12 @@ play.onclick=()=>playing?stopPlayback():startPlayback();
 function review(){try{if(pool.length)applyEdit(pool,suggested(pool));}catch(e){status.textContent=e.message;}}
 $("selection-options").ontoggle=()=>{if($("selection-options").open)editor(pool,photos,applyEdit);};
 for(const id of ["diverse","photo-count","fromDate","toDate"])$(id).onchange=review;
+for(const id of ["filmSeconds","morphSeconds"]){
+  $(id).onchange=()=>{
+    if(!$(id).reportValidity()){$(id).value="";}
+    if(photos.length)applyEdit(pool,photos);
+  };
+}
 musicUI(review,log);$("auto").onclick=review;
 $("bg").oninput=()=>{if(photos.length && !playing)render(0);};
 $("mode").onchange=()=>{const mode=$("mode").value;
@@ -291,11 +312,16 @@ $("exportMovie").onclick=async()=>{
     if(window.showSaveFilePicker){const handle=await window.showSaveFilePicker({suggestedName:"gaudo-face-movie.mp4",types:[{description:"HEVC movie",accept:{"video/mp4":[".mp4"]}}]});dest=await handle.createWritable();}
     signal.throwIfAborted();
     times=timeline(photos.length);
-    token=await (await send("start?start="+bounds()[0],song?.file)).text();
+    const [audioStart,audioEnd]=bounds();
+    const options=new URLSearchParams({start:audioStart,duration:times.at(-1)});
+    if(song)options.set("audio_length",audioEnd-audioStart);
+    stage("Starting 4K encoder",0,1);
+    token=await (await send("start?"+options,song?.file)).text();
     signal.throwIfAborted();
     factor=4;ctx=output.getContext("2d",{alpha:false});resetStack();
     const attempted=new Set();
-    const frames=Math.ceil(times.at(-1)*24);
+    const frames=Math.round(times.at(-1)*24);
+    const started=performance.now();
     for(let n=0;n<frames;){
       const time=n/24,i=shotAt(time);advanceStack(i);
       await getDetail(photos[i],attempted,signal);
@@ -306,7 +332,9 @@ $("exportMovie").onclick=async()=>{
       const repeat=time<stillEnd?Math.max(1,Math.min(240,frames-n,Math.ceil(stillEnd*24)-n)):1;
       const jpeg=await new Promise(resolve=>output.toBlob(resolve,"image/jpeg",.96));
       if(!jpeg)throw Error("Could not render a 4K frame.");
-      await send("frame?repeat="+repeat,jpeg);n+=repeat;stage("4K export "+Math.round(100*n/frames)+" %",n,frames);
+      await send("frame?repeat="+repeat,jpeg);n+=repeat;
+      const speed=n/Math.max(.001,(performance.now()-started)/1000);
+      stage("4K export · "+n+"/"+frames+" frames · "+speed.toFixed(1)+" fps",n,frames);
     }
     stage("Finalizing MP4",frames,frames);
     const finished=await send("finish");token="";

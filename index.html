@@ -37,9 +37,12 @@ fieldset,input,select,.tools label{min-width:0;max-width:100%}
 <p role="status" id="nas-status"></p></div></div>
 <details id="local-import"><summary>Import local photos</summary><label>Choose local photos <input id="files" type="file" multiple accept="image/*" disabled></label></details>
 </section>
-<section><h2>Film settings</h2><details><summary>Soundtrack</summary><div class="tools">
+<section><h2>Film settings</h2><details><summary>Film timing</summary><div class="tools">
+<label>Total length (seconds)<input id="filmSeconds" type="number" min="0.05" step="any" placeholder="Automatic"></label>
+<label>Transition length (seconds)<input id="morphSeconds" type="number" min="0" step="any" placeholder="Automatic"></label>
+</div><p>Automatic timing follows the soundtrack or gives each photo two seconds. Set the transition to 0 for straight cuts.</p></details><details><summary>Soundtrack</summary><div class="tools">
 <label>Soundtrack (optional MP3)<input id="music" type="file" accept=".mp3,audio/mpeg"></label><button id="silent">Remove soundtrack</button>
-</div><p id="songInfo">No soundtrack · two seconds per photo</p></details>
+</div><p id="songInfo">No soundtrack</p></details>
 <details id="selection-options"><summary>Advanced photo selection</summary>
 <div class="tools"><label>Selection method<select id="mode"><option value="recent" selected>Most recent N photos</option><option value="spread">N photos across the date range</option><option value="manual">Choose manually from the date range</option></select></label><label>Taken from <input id="fromDate" type="date"></label><label>Taken through <input id="toDate" type="date"></label></div><label><input id="diverse" type="checkbox" checked> Prefer visually different photos</label>
 <p>Changes update the cut using loaded photos. Import again to search a wider range.</p>
