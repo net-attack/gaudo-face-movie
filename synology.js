@@ -28,7 +28,11 @@ export function setupImport(loadPhotos, files, debug) {
       body: JSON.stringify({nas, team, sid, operation})
     });
     if (image && response.status === 404) return null;
-    if (!response.ok) throw Error(await response.text());
+    if (!response.ok) {
+      const error = new Error(await response.text());
+      error.sessionExpired = response.status === 401;
+      throw error;
+    }
     return image ? response.blob() : response.json();
   }
 
@@ -36,7 +40,11 @@ export function setupImport(loadPhotos, files, debug) {
     panel.inert = true;
     files.disabled = true;
     try { await action(); }
-    catch (error) { message.textContent = error.message; debug.log(error.message); }
+    catch (error) {
+      if (error.sessionExpired) forgetSession();
+      message.textContent = error.message;
+      debug.log(error.message);
+    }
     finally { panel.inert = false; files.disabled = false; }
   }
 
@@ -66,10 +74,8 @@ export function setupImport(loadPhotos, files, debug) {
     message.textContent = people.length ? "Choose a person and load their photos." : "No people found in this space.";
   }
 
-  async function restoreSession() {
-    let saved;
-    try { saved = JSON.parse(sessionStorage.getItem(sessionKey)); } catch { return; }
-    if (!saved || typeof saved.sid !== "string" || !saved.sid || typeof saved.nas !== "string") return;
+  async function restoreSession(saved) {
+    openSteps();
     nas = saved.nas;
     sid = saved.sid;
     team = saved.team === true;
@@ -77,11 +83,7 @@ export function setupImport(loadPhotos, files, debug) {
     form.elements.account.value = saved.account || "";
     form.elements.space.value = team ? "team" : "personal";
     message.textContent = "Restoring your DSM session …";
-    try { await loadPeople(); }
-    catch (error) {
-      forgetSession();
-      throw Error("Could not resume your DSM session. " + error.message);
-    }
+    await loadPeople();
   }
 
   form.onsubmit = event => {
@@ -199,14 +201,21 @@ export function setupImport(loadPhotos, files, debug) {
   });
   const start = document.querySelector("#start-import");
   const steps = document.querySelector("#nas-steps");
+  function openSteps() {
+    steps.hidden = false;
+    start.setAttribute("aria-expanded", "true");
+  }
   start.onclick = async () => {
     const countField = document.querySelector("#photo-count");
     if (!countField.disabled && !countField.reportValidity()) return;
-    if (steps.hidden) {
-      steps.hidden = false;
-      start.setAttribute("aria-expanded", "true");
-      await run(restoreSession);
-    }
+    openSteps();
+    if (sid && importButton.disabled) await run(loadPeople);
     (form.hidden ? people : form.elements.nas).focus();
   };
+
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
+  if (typeof saved?.sid === "string" && saved.sid && typeof saved.nas === "string") {
+    run(() => restoreSession(saved));
+  }
 }

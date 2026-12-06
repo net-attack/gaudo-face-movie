@@ -230,6 +230,11 @@ async fn api(
         fail(&format!("{api}.{method} returned unsupported data (type: {}, {} bytes).",
             if mime.is_empty() { "unspecified" } else { &mime }, bytes.len()))
     })?;
+    if method != "login" && result["success"] == false
+        && matches!(result["error"]["code"].as_u64(), Some(106 | 107 | 119))
+    {
+        return Err((StatusCode::UNAUTHORIZED, "Your DSM session has expired. Sign in again.".into()));
+    }
     if result["success"] != true || image {
         return Err(fail(&format!(
             "Synology returned error {}. Check your login, one-time code and Photos permissions.",
