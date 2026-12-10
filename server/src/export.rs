@@ -26,6 +26,7 @@ struct Job {
     dir: PathBuf,
     child: Child,
     touched: Instant,
+    frame_bytes: usize,
 }
 impl Drop for Job {
     fn drop(&mut self) {
@@ -38,6 +39,7 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 #[derive(Deserialize, Default)]
 struct Options {
     start: Option<f64>,
+    scale: Option<u32>,
     repeat: Option<u32>,
     duration: Option<f64>,
     audio_length: Option<f64>,
@@ -62,7 +64,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
         let result = task.wait_with_output().map_err(error)?;
         if !result.status.success() {
             return Err(error(
-                "Music analysis failed. Check the MP3 and Python dependencies.",
+                "Music analysis failed. Check the audio file and local analysis dependencies.",
             ));
         }
         return Ok(([("content-type", "application/json")], result.stdout).into_response());
@@ -82,6 +84,9 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
             .mode(0o700)
             .create(&dir)
             .map_err(error)?;
+        let (dimensions,frame_bytes)=match q.scale.unwrap_or(2){
+            2=>("1920x1080",1920*1080*4),4=>("3840x2160",3840*2160*4),_=>return Err(error("Unsupported output size."))
+        };
         let spawn = (|| -> std::io::Result<Child> {
             let mut cmd = Command::new("ffmpeg");
             cmd.args([
@@ -89,24 +94,24 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
                 "-loglevel",
                 "error",
                 "-f",
-                "image2pipe",
+                "rawvideo",
+                "-pixel_format",
+                "rgba",
+                "-video_size",
+                dimensions,
                 "-framerate",
                 "24",
-                "-c:v",
-                "mjpeg",
                 "-i",
                 "pipe:0",
             ]);
             if !data.is_empty() {
-                fs::write(dir.join("music.mp3"), data)?;
+                fs::write(dir.join("soundtrack.audio"), data)?;
                 cmd.args([
                     "-ss",
                     &q.start.unwrap_or(0.).max(0.).to_string(),
-                    "-f",
-                    "mp3",
                     "-i",
                 ])
-                .arg(dir.join("music.mp3"))
+                .arg(dir.join("soundtrack.audio"))
                 .args([
                     "-map",
                     "0:v",
@@ -114,7 +119,10 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
                     "1:a",
                     "-af",
                     &q.audio_length.filter(|s| s.is_finite() && *s>0.)
-                        .map_or_else(|| "apad".to_string(), |s| format!("atrim=duration={s},apad")),
+                        .map_or_else(|| "apad".to_string(), |s| {
+                            let fade=s.min(1.0);
+                            format!("atrim=duration={s},afade=t=out:st={}:d={fade},apad",s-fade)
+                        }),
                     "-shortest",
                     "-c:a",
                     "aac",
@@ -127,17 +135,15 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
             }
             cmd.args([
                 "-c:v",
-                "libx265",
+                "libx264",
                 "-preset",
                 "veryfast",
                 "-crf",
-                "23",
+                "20",
                 "-pix_fmt",
                 "yuv420p",
-                "-tag:v",
-                "hvc1",
-                "-x265-params",
-                "pools=4:log-level=error",
+                "-threads",
+                "4",
                 "-movflags",
                 "+faststart",
             ])
@@ -153,6 +159,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
             id: id.clone(),
             dir,
             child,
+            frame_bytes,
             touched: Instant::now(),
         });
         return Ok(id.into_response());
@@ -164,7 +171,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
     job.touched = Instant::now();
     if action == "frame" {
         let repeat = q.repeat.unwrap_or(1);
-        if !(1..=240).contains(&repeat) || !data.starts_with(&[255, 216]) {
+        if !(1..=240).contains(&repeat) || data.len() != job.frame_bytes {
             return Err(error("Invalid video frame."));
         }
         for _ in 0..repeat {

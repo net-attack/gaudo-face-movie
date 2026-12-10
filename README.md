@@ -1,6 +1,6 @@
 # Gaudo Face Movie
 
-Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It aligns both eyes, the nose, and the mouth during each morph. The renderer follows the displayed photo orientation and limits additional tilt correction to 15 degrees so the scene stays upright. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
+Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It aligns photos by the eyes. Each new photo appears directly over the previous one; the following musical beat starts the optional zoom. Each incoming photo inherits the preceding camera in eye-normalized coordinates so eye position and scale match at the cut. When no musical camera cue fits, a short fallback move reveals the full new photo. NAS face landmarks are remeasured on an expanded region of the loaded preview before downscaling. The renderer uses the measured angle and spacing of the eyes for each photo. Strong head tilts can rotate the photo and its frame noticeably. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
 
 ## Start the studio
 
@@ -16,9 +16,9 @@ Open [the local studio](http://localhost:8766). To preview local files with a st
 
 ## Import photos
 
-1. Choose how many photos to import. Gaudo defaults to the ten most recent photos of the person you select.
+1. Choose music if desired, then select a person. Automatic highlights considers every available photo in the date range. In larger NAS albums, it compares small thumbnails first and loads larger previews for a shortlist. Fixed counts remain available in Recent and Spread modes.
 2. Click **Import from Synology**. Enter the DSM address and your credentials, add a one-time code if required, and choose your personal or shared space. An existing session takes you directly to the list of people.
-3. Choose a person and click **Load photos**. Gaudo loads previews, checks available face positions from Synopticon and Synology Photos, and aligns the shots. Playback starts when at least two photos match.
+3. Choose a person, then click **Load photos** to start the import. Gaudo loads previews, checks available face positions from Synopticon and Synology Photos, and aligns the shots. Playback starts when at least two photos match.
 
 For files on your computer, open **Import local photos** and choose at least two images. Gaudo uses the bundled face-api.js 0.22.2 models to locate facial landmarks and compare faces across photos. When two people appear equally often, open **Advanced photo selection** to choose the intended face. Unmatched photos are skipped. Rust calculates alignment, and Canvas draws the transitions. See the [face-api.js license](models/LICENSE).
 
@@ -30,12 +30,16 @@ The local service handles DSM sign-in and read-only photo requests. Both HTTP an
 
 Open **Advanced photo selection** to filter by capture date, spread a selection across a date range, or choose shots manually. Local files use the modification date when the EXIF capture date is missing. **Prefer visually different photos** is enabled by default for selections spread across a date range.
 
-Use the filmstrip to include, exclude, or reorder photos. **Restore suggested selection** reapplies the current settings to the loaded photos. Import again to search a wider range.
+Use the filmstrip to include or exclude photos. The film always plays from oldest to newest, with undated photos last. **Restore suggested selection** reapplies the current settings to the loaded photos. Import again to search a wider range.
 
-## Add music and export in 4K
+## Add music and export in 1080p
 
-In **Film timing**, enter the total movie length and transition length in seconds. Use zero for straight cuts. Leave the fields empty for automatic timing. By default, each shot lasts two seconds without music. The timeline rounds to 24 fps and reserves at least one frame per photo. Short shots cap the transition length. A custom duration trims the selected soundtrack or continues in silence after it ends. To cut to music, open **Soundtrack** and choose an MP3. Gaudo times transitions to nearby beats and uses evenly spaced cuts when it cannot find a stable beat. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
+In **Film timing**, enter the total movie length and transition length in seconds. Use zero for straight cuts. Leave the fields empty for automatic timing. Automatic timing allows at most two seconds per shot, including its transition, and shortens the film for shorter music. The soundtrack fades out over its final second. The timeline rounds to 24 fps and reserves at least one frame per photo. Short shots cap the transition length. The selected soundtrack end caps the film duration, including custom durations. The preview reports whether the photo count fits the soundtrack and shot limits. To cut to music, open **Soundtrack** and choose an audio file. Gaudo schedules transitions using the selected music synchronization mode. See [Music-aware transitions](MUSIC.md) for controls, supported backends and validation. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
 
-For beat detection, install FFmpeg and Python 3 with NumPy, SciPy, and librosa. To export, put FFmpeg with libx265 support on your PATH. Exporting with music also requires AAC encoding support. Click **Export 4K MP4 · H.265** to render at 3840 × 2160 and 24 frames per second.
+For beat detection, install FFmpeg and Python 3 with NumPy, SciPy, and librosa. To export, put FFmpeg with libx264 support on your PATH. Exporting with music also requires AAC encoding support. Click **Film speichern** to render at 1920 × 1080 and 24 frames per second.
 
-Synology supplies previews during selection. Export fetches a larger preview or the original only when a selected shot needs more detail. The renderer keeps up to two detail images alongside the accumulated stack, streams frames to FFmpeg, and uses temporary disk space for the movie and optional soundtrack.
+Synology supplies previews during selection. Export fetches a larger preview or the original only when a selected shot needs more detail. Sharp background rendering keeps detail images for visible layers and redraws them at the current camera scale. Disabling it in expert settings uses a flattened background and reduces memory use. The renderer sends uncompressed RGBA frames to FFmpeg for direct H.264 encoding, and uses temporary disk space for the movie and optional soundtrack.
+
+Automatic highlights use coarse color layout, exposure and contrast to compare scenes. Brief bursts with localized change can supply multiple shots. Capture-time buckets spread the selection over the requested period. Balanced, Quiet and Action cuts target different pacing; without music their automatic running-time ceilings are 32, 24 and 36 seconds respectively. Changing music or style recomputes the proposal from loaded matches. For large NAS albums, import again to rebuild the shortlist for a longer track.
+
+Face alignment uses a shared eye-normalized camera at each cut. See [Alignment fitness](benchmarks/ALIGNMENT.md) for detector comparisons, local benchmark commands, landmark caching and evaluation limits.

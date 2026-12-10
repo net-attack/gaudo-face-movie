@@ -1,3 +1,4 @@
+mod debug;
 mod export;
 use axum::{
     extract::State,
@@ -36,6 +37,13 @@ enum Operation {
         #[serde(default)]
         indexed: bool,
         expected: Option<u64>,
+        from_time: Option<i64>,
+        to_time: Option<i64>,
+        candidate_limit: Option<u32>,
+        #[serde(default)]
+        filtered: bool,
+        #[serde(default)]
+        count_only: bool,
         person_id: u64,
         #[serde(default)]
         descending: bool,
@@ -115,12 +123,12 @@ async fn api(
             (format!("{prefix}.Browse.Person"), "list", "1")
         }
         Operation::Items {
-            indexed, expected, person_id,
+            indexed, expected, person_id, from_time, to_time, candidate_limit, filtered, count_only,
             descending,
             offset,
             limit,
         } => {
-            if indexed && offset == 0 { catalog_lookup = Some((person_id,expected)); }
+            if indexed && offset == 0 { catalog_lookup = Some((person_id,expected,from_time,to_time,candidate_limit,descending)); }
             if !(1..=100).contains(&limit) {
                 return Err(fail("Invalid page size."));
             }
@@ -139,7 +147,18 @@ async fn api(
                     r#"["thumbnail","person","resolution","orientation"]"#.into(),
                 ),
             ]);
-            (format!("{prefix}.Browse.Item"), "list", "1")
+            if filtered {
+                params.retain(|(key,_)| !matches!(*key,"person_id"|"type"));
+                if count_only { params.clear(); }
+                params.extend([("person",format!("[{person_id}]")),("person_policy","or".into()),("item_type","[-1]".into())]);
+                let mut span=serde_json::Map::new();
+                if let Some(t)=from_time { span.insert("start_time".into(),t.into()); }
+                if let Some(t)=to_time { span.insert("end_time".into(),t.into()); }
+                if !span.is_empty(){ params.push(("time",serde_json::json!([span]).to_string())); }
+                (format!("{prefix}.Browse.Item"),if count_only {"count_with_filter"} else {"list_with_filter"},"2")
+            } else {
+                (format!("{prefix}.Browse.Item"), "list", "1")
+            }
         }
         Operation::Image {
             id,
@@ -246,8 +265,8 @@ async fn api(
             result["error"]["code"]
         )));
     }
-    if let Some((person, expected)) = catalog_lookup {
-        let input = serde_json::json!({"person":person, "expected":expected,
+    if let Some((person, expected, from_time, to_time, candidate_limit, descending)) = catalog_lookup {
+        let input = serde_json::json!({"person":person, "expected":expected, "from":from_time, "to":to_time, "limit":candidate_limit,"recent":descending,
             "space":if r.team {"shared"}else{"personal"}, "nas_host":base.host_str(),
             "live":result["data"]["list"]});
         let catalog = tokio::task::spawn_blocking(move || -> Option<Value> {
@@ -329,7 +348,12 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
-        .merge(export::routes())
+        .route("/face-geometry.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../face-geometry.mjs")) }))
+        .merge(export::routes()).merge(debug::routes())
+        .route("/photo-cache.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../photo-cache.mjs")) }))
+        .route("/story-plan.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../story-plan.mjs")) }))
+        .route("/highlights.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../highlights.mjs")) }))
+        .route("/music-engine.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../music-engine.mjs")) }))
         .route(
             "/brand/banner.webp",
             get(|| async {

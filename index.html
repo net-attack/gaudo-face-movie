@@ -1,65 +1,155 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" sizes="128x128" href="/brand/icon.png">
 <title>Gaudo Face Movie</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#171817;color:#faf7ed;font:17px/1.5 "DM Sans",system-ui,sans-serif}h1{font-size:clamp(2rem,6vw,4rem);margin:0 0 1rem}canvas{display:block;width:100%;height:auto;background:#242522;margin:1rem 0;touch-action:manipulation}button,input{font:inherit}button{background:#e2ebaa;color:#191b12;border:0;border-radius:.4rem;padding:.45rem 1rem}button:disabled{opacity:.45}p{min-height:1.5em}
-.face-choice{display:inline-grid;margin:.5rem;text-align:center;gap:.3rem;cursor:pointer;position:relative;z-index:2;pointer-events:auto;min-width:180px;padding:.5rem} .face-choice:hover{outline:3px solid #e2ebaa}.face-choice canvas{width:160px;margin:0;pointer-events:none}#face-choices{padding:.5rem 0;position:relative;z-index:2;pointer-events:auto}details{margin-top:1rem}fieldset{display:grid;gap:.6rem;max-width:32rem}fieldset label{display:grid}summary{cursor:pointer}select{font:inherit}body{background:#101718;color:#f1f3eb}h1{font-family:"Barlow Condensed",system-ui;letter-spacing:-.06em}section,details{background:#192324;border:1px solid #354243;border-radius:12px;padding:1rem;margin:1rem 0}fieldset{border:0}input,select{background:#101718;color:inherit;border:1px solid #546161;border-radius:6px;padding:.4rem}button{cursor:pointer;font-weight:600}button:disabled{cursor:default}#screen{border-radius:8px;background:#000}.tools{display:flex;align-items:end;gap:1rem;flex-wrap:wrap}.tools label{display:grid;gap:.25rem;font-size:.88rem}#shots{display:flex;overflow:auto;gap:.55rem;padding:.7rem 0}#shots article{flex:0 0 145px;border:1px solid #455552;padding:.4rem;border-radius:7px}article canvas{height:66px;object-fit:contain;margin:.2rem 0}article small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}article button{padding:.15rem .5rem}progress{accent-color:#c5e589}.brand{line-height:0}.brand img{display:block;width:100%;height:auto;border-radius:12px}
-main{padding:clamp(.65rem,1.3vw,2rem);display:grid;gap:1rem}
-.controls,.preview{min-width:0}
-.controls section:last-child{margin-bottom:0}
-.brand{margin:0}
-fieldset,input,select,.tools label{min-width:0;max-width:100%}
-.preview{align-self:start}
-#screen{width:100%;height:auto;max-height:72vh;object-fit:contain;margin:0 0 .75rem}
-.actions{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
-#trace{overflow-wrap:anywhere}
-@media(min-width:64rem){
-  main{grid-template-columns:clamp(20rem,25vw,40rem) minmax(0,1fr);align-items:start}
-  .preview{position:sticky;top:1rem}
-  #screen{max-height:calc(100dvh - 13rem)}
+:root { color-scheme:dark; --base:#151816; --text:#edf0e9; --muted:#aab2ab; --line:#363d37; --accent:#dafa93 }
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--base); color:var(--text); font:15px/1.45 "DM Sans",system-ui,sans-serif }
+header, main { max-width:70rem; margin:auto; padding-inline:clamp(1rem,3vw,3rem) }
+header { display:flex; align-items:center; gap:.6rem; padding-block:.8rem; border-bottom:1px solid var(--line) }
+header img { width:29px; height:29px }
+h1,h2,p { margin:0 }
+h1 { font-size:1.15rem; letter-spacing:-.03em }
+h2 { font-size:1rem; font-weight:650 }
+main { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; align-items:start; padding-bottom:2rem }
+section { min-width:0 }
+.source { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .6rem; padding-block:.8rem; border-bottom:1px solid var(--line) }
+.source h2 { margin-right:.4rem }
+#selection-options { border:0 }
+#selection-options[open] { flex-basis:100% }
+#synology { display:contents }
+#nas-steps { flex-basis:100%; margin-top:.4rem }
+#connection fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:.65rem }
+#connection label { flex:0 1 11rem }
+#connection legend { margin-bottom:.45rem }
+#session { display:flex; align-items:end; flex-wrap:wrap; gap:.45rem }
+#nas-status:not(:empty) { margin-top:.5rem }
+.settings { border-top:1px solid var(--line); padding-top:.8rem }
+.preview h2,.settings h2 { margin-bottom:.65rem }
+.monitor { position:relative; background:#0b0d0c }
+#screen { display:block; width:100%; height:auto; max-height:48vh; object-fit:contain }
+.empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted) }
+.actions,.tools { display:flex; flex-wrap:wrap; align-items:end; gap:.55rem }
+.actions { margin:.65rem 0 }
+#exportMovie { margin-left:auto; background:var(--accent); color:#15200d; border-color:var(--accent) }
+button,input,select { font:inherit }
+button,.pick { display:inline-flex; align-items:center; justify-content:center; min-height:32px; border:1px solid #59615a; border-radius:2px; padding:.25rem .65rem; background:#252b26; color:inherit; font-size:.875rem; line-height:1.3; cursor:pointer }
+button:enabled:hover,.pick:hover { border-color:var(--accent) }
+button:disabled,.pick:has(:disabled) { opacity:.55; cursor:default }
+.pick { position:relative }
+.pick input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+:focus-visible,.pick:focus-within { outline:2px solid var(--accent); outline-offset:3px }
+input,select { max-width:100%; min-width:0; padding:.3rem .4rem; border:1px solid #5b655b; border-radius:2px; background:#101411; color:inherit }
+input[type=checkbox],progress { accent-color:var(--accent) }
+input[type=color] { height:2rem; width:4rem }
+fieldset { min-width:0; margin:0; padding:0; border:0 }
+legend { padding:0; font-weight:600 }
+.tools label,fieldset label,#session label { display:grid; min-width:0; max-width:100%; gap:.2rem }
+fieldset .toggle { display:flex; align-items:center; gap:.45rem; min-height:32px }
+.tools { margin:.55rem 0 }
+.tools label { flex:1 1 8rem }
+details { border-top:1px solid var(--line) }
+details[open] { padding-bottom:.65rem }
+summary { padding:.55rem 0; cursor:pointer }
+#status,details p,#phase { color:var(--muted) }
+#status,#activity { margin:.6rem 0 }
+progress { display:block; width:100%; height:.4rem }
+a { color:var(--accent) }
+#shots { display:flex; gap:.5rem; overflow:auto }
+#shots article { flex:0 0 145px; padding:.4rem; border:1px solid var(--line) }
+article canvas,article small { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis }
+.face-choice { display:inline-grid; margin:.2rem }
+.face-choice canvas { width:100px }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:14rem; overflow:auto }
+@media(min-width:50.01rem) {
+  .edit-tools { display:grid; grid-template-columns:repeat(2,max-content) minmax(0,1fr); align-items:start }
+  .edit-tools > details { display:contents }
+  .edit-tools > details > summary { grid-row:1; list-style:none; padding:.45rem .8rem; border-bottom:2px solid transparent }
+  .edit-tools > details > summary::-webkit-details-marker { display:none }
+  .edit-tools > details > summary::after { content:"＋"; margin-left:.5rem; color:var(--muted) }
+  .edit-tools > details[open] > summary { border-color:var(--accent); background:#252b26 }
+  .edit-tools > details[open] > summary::after { content:"−" }
+  .edit-tools > details::details-content { display:contents }
+  .edit-tools > details:not([open]) > .tool-body { display:none }
+  .tool-body { grid-row:2; grid-column:1/-1; padding:.65rem 0; border-top:1px solid var(--line) }
+  .tool-body .tools { max-width:48rem }
 }
-</style><main><div class="controls"><h1 class="brand"><img src="/brand/banner.webp" width="1200" height="400" alt="Gaudo Face Movie"></h1>
-<section><h2>Import photos</h2>
-<div id="synology" hidden><div class="tools"><label><span id="count-label">Most recent photos</span><input id="photo-count" required type="number" min="2" step="1" value="10"></label>
-<button id="start-import" aria-controls="nas-steps" aria-expanded="false">Import from Synology</button></div>
+@media(max-width:50rem) {
+  main { grid-template-columns:minmax(0,1fr); gap:1rem }
+  .source h2 { flex-basis:100% }
+  .tool-body { padding-bottom:.4rem }
+  input,select { font-size:1rem }
+  #connection label { flex:1 1 12rem }
+}
+@media(pointer:coarse) {
+  button,.pick,summary,fieldset .toggle { min-height:40px }
+}
+</style><header><img src="/brand/icon.png" width="40" height="40" alt=""><h1>Gaudo Filmstudio</h1></header>
+<main><section class="source controls" aria-label="Fotoimport"><h2>Fotos hinzufügen</h2>
+<label class="pick">Vom Gerät auswählen<input id="files" aria-label="Vom Gerät auswählen" type="file" multiple accept="image/*" disabled></label>
+<div id="synology" hidden>
+<button id="start-import" aria-controls="nas-steps" aria-expanded="false">Synology Photos</button>
 <div id="nas-steps" hidden>
-<form id="connection" autocomplete="off"><fieldset><legend>Connect your NAS</legend>
-<label>DSM address (HTTP or HTTPS) <input name="nas" type="url" required placeholder="https://nas.example.de:5001"></label>
-<label>Username <input name="account" autocomplete="off" required></label>
-<label>Password <input name="password" type="password" autocomplete="off" required></label>
-<label>One-time code (optional) <input name="otp" autocomplete="off"></label>
-<label>Space <select name="space"><option value="personal">Personal</option><option value="team">Shared</option></select></label>
-<button>Connect</button></fieldset></form>
+<form id="connection" autocomplete="off"><fieldset><legend>NAS verbinden</legend>
+<label>DSM-Adresse (HTTP oder HTTPS) <input name="nas" type="url" required placeholder="https://nas.example.de:5001"></label>
+<label>Benutzername <input name="account" autocomplete="off" required></label>
+<label>Passwort <input name="password" type="password" autocomplete="off" required></label>
+<label>Einmalcode (optional) <input name="otp" autocomplete="off"></label>
+<label>Bereich <select name="space"><option value="personal">Persönlich</option><option value="team">Gemeinsam</option></select></label>
+<button>Verbinden</button></fieldset></form>
 <div id="session" hidden><label>Person <select id="people"></select></label>
 
-<button id="import">Load photos</button> <button id="logout">Sign out</button></div>
+<button id="import">Fotos laden</button> <button id="logout">Abmelden</button></div>
 <p role="status" id="nas-status"></p></div></div>
-<details id="local-import"><summary>Import local photos</summary><label>Choose local photos <input id="files" type="file" multiple accept="image/*" disabled></label></details>
+<details id="selection-options"><summary>Fotoauswahl</summary><div class="tool-body">
+<div class="tools"><label id="countField" hidden><span id="count-label">Neueste Fotos</span><input id="photo-count" disabled required type="number" min="2" step="1" value="10"></label><label>Auswahl<select id="mode"><option value="auto" selected>Automatisch aus allen Fotos</option><option value="recent">Neueste Fotos</option><option value="spread">Über den Zeitraum verteilt</option><option value="manual">Manuell auswählen</option></select></label><label id="styleField">Filmstil<select id="cutStyle"><option value="balanced">Ausgewogen</option><option value="quiet">Ruhig und kurz</option><option value="action">Mehr Action</option></select></label><label>Aufgenommen ab <input id="fromDate" type="date"></label><label>Aufgenommen bis <input id="toDate" type="date"></label></div><label hidden><input id="diverse" type="checkbox"> Bildinhalte vergleichen (bis zu viermal so viele Vorschauen laden)</label>
+<p>Der Film zeigt die ausgewählten Fotos vom ältesten zum neuesten. Für weitere Fotos den Import erneut starten.</p>
+<button id="auto">Vorgeschlagene Auswahl wiederherstellen</button>
+<div id="face-choices" hidden aria-label="Erkannte Personen"></div>
+<div id="shots"></div></div></details>
 </section>
-<section><h2>Film settings</h2><details><summary>Film timing</summary><div class="tools">
-<label>Total length (seconds)<input id="filmSeconds" type="number" min="0.05" step="any" placeholder="Automatic"></label>
-<label>Transition length (seconds)<input id="morphSeconds" type="number" min="0" step="any" placeholder="Automatic"></label>
-</div><p>Automatic timing follows the soundtrack or gives each photo two seconds. Set the transition to 0 for straight cuts.</p></details><details><summary>Soundtrack</summary><div class="tools">
-<label>Soundtrack (optional MP3)<input id="music" type="file" accept=".mp3,audio/mpeg"></label><button id="silent">Remove soundtrack</button>
-</div><p id="songInfo">No soundtrack</p></details>
-<details id="selection-options"><summary>Advanced photo selection</summary>
-<div class="tools"><label>Selection method<select id="mode"><option value="recent" selected>Most recent N photos</option><option value="spread">N photos across the date range</option><option value="manual">Choose manually from the date range</option></select></label><label>Taken from <input id="fromDate" type="date"></label><label>Taken through <input id="toDate" type="date"></label></div><label><input id="diverse" type="checkbox" checked> Prefer visually different photos</label>
-<p>Changes update the cut using loaded photos. Import again to search a wider range.</p>
-<button id="auto">Restore suggested selection</button>
-<div id="face-choices" hidden aria-label="Detected people"></div>
-<div id="shots"></div></details>
-<details><summary>Advanced film settings</summary><div class="tools">
-<label>Audio start (s)<input id="songStart" type="number" min="0" value="0" step=".1"></label>
-<label>Audio end (s)<input id="songEnd" type="number" min="0" step=".1" placeholder="End of track"></label>
-<label>Background<input id="bg" type="color" value="#000000"></label>
-</div></details></section>
-</div>
-<section class="preview" aria-label="Movie preview">
-<canvas id="screen" width="960" height="540"></canvas>
-<div class="actions"><button disabled id="exportMovie">Export 4K MP4 · H.265</button> <button id="cancelExport" hidden>Cancel export</button> <a id="download" hidden download="gaudo-face-movie.mp4">Download MP4</a> <button id="play" disabled>Play preview</button></div>
-<p id="status" role="status">Loading image processor …</p>
-<label id="phase" for="progress">Ready</label> <progress id="progress" max="1" value="0"></progress>
-<details><summary>Activity log</summary><pre id="trace" style="max-height:14rem;overflow:auto;white-space:pre-wrap"></pre></details>
+<div id="activity" hidden><label role="status" id="phase" for="progress">Bereit</label> <progress id="progress" max="1" value="0"></progress></div>
+<section class="preview" aria-label="Filmvorschau">
+<h2>Filmvorschau</h2><div class="monitor"><canvas id="screen" width="960" height="540" aria-label="Filmvorschau"></canvas><div class="empty" id="empty"><span>Noch keine Fotos im Film</span></div></div>
+<div class="actions" id="film-actions" hidden><button disabled id="play">Vorschau starten</button><button disabled id="exportMovie">Film speichern</button><button id="cancelExport" hidden>Abbrechen</button><a id="download" hidden download="gaudo-face-movie.mp4">MP4 herunterladen</a></div>
+<p id="scheduleWarning" role="status" hidden></p>
+<p id="status" role="status">Studio wird geladen …</p>
+
+
 </section>
+<section class="settings controls"><h2>Film bearbeiten</h2><div class="edit-tools"><details name="film-tool"><summary>Dauer und Übergänge</summary><div class="tool-body"><div class="tools">
+<label>Filmlänge (Sekunden)<input id="filmSeconds" type="number" min="0.05" step="any" placeholder="Automatisch"></label>
+<label>Zoomdauer (Sekunden)<input id="zoomSeconds" type="number" min="0" step="any" placeholder="Automatisch"></label>
+</div><p>Bei automatischer Filmlänge bleibt jedes Foto höchstens zwei Sekunden im Film, inklusive Übergang. Die Musik klingt in der letzten Sekunde aus. Mit Zoomdauer 0 bleibt der Bildausschnitt fest.</p><details><summary>Expertenmodus</summary><div class="tool-body">
+<fieldset><legend>Story preferences</legend><div class="tools">
+<label>Target photos<input id="storyCount" type="number" min="1" placeholder="Automatic"></label>
+<label>Alternative seed<input id="storySeed" type="number" value="0" step="1"></label>
+<label>Period coverage<input id="storyCoverage" type="range" min="0" max="1" step=".05" value=".65"></label>
+<label>Event diversity<input id="storyDiversity" type="range" min="0" max="1" step=".05" value=".7"></label>
+<label>Burst frequency<input id="storyBurst" type="range" min="0" max="1" step=".05" value=".62"></label>
+<label>Similar images<select id="similarPolicy"><option value="avoid">Avoid repeats</option><option value="allow">Allow similar scenes</option></select></label>
+<label>Audio shortage policy<select id="shortage"><option value="trim">Shorten and fade</option><option value="hold">Extend holds to song end</option></select></label>
+<label>Transition style<select id="storyTransition"><option value="cut">Hard cut</option><option value="adaptive">Adaptive dissolve</option><option value="morph">Landmark morph when reliable</option></select></label>
+<label>Export resolution<select id="exportScale"><option value="2">Full HD</option><option value="4">4K UHD</option></select></label>
+</div></fieldset><fieldset><legend>Übergangseffekte</legend>
+<label class="toggle"><input id="sharpStack" type="checkbox" checked> Hintergrundfotos scharf zeichnen</label>
+<label class="toggle"><input id="cameraZoom" type="checkbox" checked> Auf das neue Foto zoomen</label>
+</fieldset><div class="tools">
+</div><fieldset><legend>Fotorahmen</legend>
+<label class="toggle"><input id="paperFrame" type="checkbox" checked> Weißer Rahmen</label>
+<div class="tools"><label>Randbreite (%)<input id="paperBorder" type="number" min="0" max="15" step="0.5" value="2"></label>
+<label>Zusatzstreifen unten (%)<input id="paperBand" type="number" min="0" max="25" step="0.5" value="5"></label></div>
+</fieldset><div class="tools"><label>Hintergrundfarbe<input id="bg" type="color" value="#000000"></label>
+</div></div></details></div></details><details name="film-tool"><summary>Musik</summary><div class="tool-body"><div class="tools">
+<label>Audio file<input id="music" type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.aiff"></label><button id="silent">Musik entfernen</button>
+</div><div class="tools"><label>Musik ab (Sekunden)<input id="songStart" type="number" min="0" value="0" step=".1"></label>
+<label>Musik bis (Sekunden)<input id="songEnd" type="number" min="0" step=".1" placeholder="Titelende"></label>
+</div><p id="songInfo">Keine Musik ausgewählt</p><fieldset id="musicTools" hidden><legend>Music synchronization</legend><div class="tools"><label>Mode<select id="syncMode"><option value="cinematic">Cinematic Adaptive</option><option value="off">Off</option><option value="beat">Beat Sync</option><option value="downbeat">Downbeat Sync</option><option value="manual">Manual</option></select></label><label>Minimum shot (s)<input type="number" id="minShot" min="0" step="0.1" value="0.5"></label><label>Maximum shot (s)<input type="number" id="maxShot" min="0" step="0.1" value="2"></label><label>Sync intensity<input type="number" id="intensity" min="0" step="0.1" value="1"></label><label>Accent sensitivity<input type="number" id="accent" min="0" step="0.1" value="1"></label><label>Section weight<input type="number" id="structure" min="0" step="0.1" value="1"></label></div><label><input id="adaptiveSpeed" type="checkbox" checked> Adaptive transition speed</label><div style="position:relative"><canvas id="musicTimeline" width="1000" height="90" style="display:block;width:100%;background:#141817" aria-label="Audio and transition timeline"></canvas><i id="playhead" aria-hidden="true" style="position:absolute;inset-block:0;left:0;border-left:2px solid #ffd168;pointer-events:none"></i></div><label>Preview position<input id="musicSeek" type="range" min="0" max="0" value="0" aria-label="Preview frame"></label><button id="audition" type="button">Preview from here</button><small>Waveform · green energy · short ticks beats · blue downbeats · orange sections · white cuts · pink zoom starts</small><div class="tools" id="markerEditor" hidden><label>Cut number<input id="markerIndex" type="number" value="1" min="1"></label><label>Completion frame (24 fps)<input id="markerFrame" type="number" min="1"></label></div><button id="regenerate">Regenerate schedule</button></fieldset></div></details>
+
+</div></section>
+<details><summary>Debug test data</summary><p>Draw test images directly from the selected Synology person album without importing a movie. Dates in Photo selection apply.</p><div class="tools"><label>Photos<input id="debugCount" type="number" min="1" max="250" value="250"></label><label>Seed<input id="debugSeed" type="number" min="0" max="4294967295" value="42"></label><button id="debugDirect">Random sample from Synology</button><button id="debugSave">Sample loaded photos</button></div><p id="debugStatus" role="status"></p></details>
+<details id="inspector"><summary>Story timeline</summary><button id="savePlan">Save timeline</button> <label class="pick">Load timeline<input id="loadPlan" type="file" accept=".json"></label><ol id="storySlots"></ol></details>
+<details><summary>Aktivitätsprotokoll</summary><pre id="trace" style="max-height:14rem;overflow:auto;white-space:pre-wrap"></pre></details>
 </main><script src="models/exifr.js"></script><script src="models/face-api.min.js"></script><script type="module" src="movie.js"></script></html>

@@ -1,3 +1,4 @@
 /target/
 /server/target/
 /models/adaface_ir101_webface12m.onnx
+/.local-music/
