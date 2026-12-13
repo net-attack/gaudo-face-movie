@@ -54,7 +54,7 @@ function renderTargetPicker(){
  let filtered;
  try{filtered=mosaicTargets(targetRows,{query:$('mosaic-target-search').value,from:$('mosaic-target-from').value,to:$('mosaic-target-to').value,sort:$('mosaic-target-sort').value});}
  catch(error){$('mosaic-target-results').textContent=error.message;$('mosaic-target-more').hidden=true;return;}
- $('mosaic-target-results').textContent=filtered.length?`Showing ${Math.min(targetLimit,filtered.length).toLocaleString('en')} of ${filtered.length.toLocaleString('en')} photos. Click a photo to use it.`:'No matching photos. Try another date range or search.';
+ $('mosaic-target-results').textContent=filtered.length?`Showing ${Math.min(targetLimit,filtered.length).toLocaleString('en')} of ${filtered.length.toLocaleString('en')} photos. Click a photo to use it.`:'No matching photos. Clear the search or date filters to see this person’s album.';
  $('mosaic-target-more').hidden=filtered.length<=targetLimit;
  const queue=[];let active=0;
  const pump=()=>{
@@ -74,7 +74,8 @@ function renderTargetPicker(){
  }
  grid.scrollTop=scroll;
 }
-$('mosaic-browse-target').onclick=()=>{$('mosaic-target-title').textContent=(context?.personName||'This person')+' · photo album';$('mosaic-target-dialog').showModal();targetLimit=48;renderTargetPicker();$('mosaic-target-search').focus();};
+export function setMosaicAlbum(data){context=data;targetRows=(data.allRows||data.rows||[]).filter(row=>!isRawPhoto(row));if($('mosaic-target-dialog').open)renderTargetPicker();}
+$('mosaic-browse-target').onclick=()=>{if(!targetRows.length){showStep('photos');showStatus('Choose a person in Photos first. Their album will open here as soon as the catalog is ready.');return;}$('mosaic-target-title').textContent=(context?.personName||'This person')+' · photo album';$('mosaic-target-dialog').showModal();targetLimit=48;renderTargetPicker();$('mosaic-target-search').focus();};
 $('mosaic-close-target').onclick=closeTargetPicker;$('mosaic-target-dialog').onclose=()=>{finishTask('mosaic-target-previews');targetEpoch++;targetObserver?.disconnect();for(const url of targetUrls)URL.revokeObjectURL(url);targetUrls=[];};
 let targetSearchTimer;
 $('mosaic-target-search').oninput=()=>{clearTimeout(targetSearchTimer);targetSearchTimer=setTimeout(()=>{targetLimit=48;renderTargetPicker();},150);};

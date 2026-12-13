@@ -1,5 +1,5 @@
 import {isRawPhoto} from "./photo-formats.mjs";
-import {prepareMosaic} from "./mosaic.js";
+import {prepareMosaic,setMosaicAlbum} from "./mosaic.js";
 import {sourceResolution,meetsVideoResolution,highlightBudget} from "./photo-quality.mjs";
 import {personFaceRegion} from "./face-identity.mjs";
 import {nasPhotoUrl} from "./nas-links.mjs";
@@ -166,6 +166,7 @@ export function setupImport(loadPhotos, debug) {
       const rows=await selectedLibrary.catalog();
       if(version!==personVersion)return;
       finishTask('catalog');updateRecommendation(rows);
+      setMosaicAlbum({rows,allRows:rows,personName:selected.text,library:selectedLibrary,group,request:(operation,image,signal)=>selectedLibrary.request(operation,image,signal),signal:selectedLibrary.controller.signal,nas,team});
       const usable=rows.filter(row=>!isRawPhoto(row)).length;document.getElementById('photo-format-summary').textContent=(rows.length-usable).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
       importButton.disabled=usable<2;
       message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Choose a date range or prepare your film.';
