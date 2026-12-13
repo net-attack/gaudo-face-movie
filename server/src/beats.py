@@ -8,7 +8,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, asdict
 
-cache_root = Path(os.environ.get("GAUDO_MUSIC_CACHE", tempfile.gettempdir()+"/gaudo-music-"+str(os.getuid())))
+cache_root = Path(os.environ.get("GAUDO_MUSIC_CACHE", str(Path.home()/".cache"/"gaudo"/"music")))
 cache_root.mkdir(mode=0o700,parents=True,exist_ok=True)
 os.environ.setdefault("NUMBA_CACHE_DIR",str(cache_root/"numba"))
 
@@ -132,8 +132,12 @@ def structural_events(samples, energy):
 
 class AudioAnalyzer:
     def analyze(self, data, checkpoint):
-        pcm = subprocess.run(["ffmpeg","-v","error","-i","pipe:0","-vn","-ac","1","-ar",str(RATE),
-                              "-f","f32le","pipe:1"],input=data,stdout=subprocess.PIPE,check=True).stdout
+        runtime = Path(sys.executable).parent
+        bundled = runtime/("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        ffmpeg = str(bundled) if getattr(sys, "frozen", False) else "ffmpeg"
+        pcm = subprocess.run([ffmpeg,"-v","error","-i","pipe:0","-vn","-ac","1","-ar",str(RATE),
+                              "-f","f32le","pipe:1"],input=data,stdout=subprocess.PIPE,check=True,
+                             creationflags=0x08000000 if os.name == "nt" else 0).stdout
         samples = np.frombuffer(pcm,dtype="<f4")
         if not len(samples):
             raise ValueError("Empty soundtrack")

@@ -2,3 +2,9 @@
 /server/target/
 /models/adaface_ir101_webface12m.onnx
 /.local-music/
+/dist/
+/build/
+/packaging/__pycache__/
+/.venv-build/
+
+__pycache__/

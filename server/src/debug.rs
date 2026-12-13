@@ -1,7 +1,7 @@
 use axum::{extract::DefaultBodyLimit,http::{HeaderMap,StatusCode},routing::post,Json,Router};
 use serde::Deserialize;
 use serde_json::{json,Value};
-use std::{fs,io::Read,os::unix::fs::DirBuilderExt};
+use std::fs;
 
 #[derive(Deserialize)]
 struct Photo { details:Value, bytes:Vec<u8> }
@@ -16,14 +16,13 @@ async fn save(headers:HeaderMap,Json(package):Json<Package>)->Result<Json<Value>
     }
     tokio::task::spawn_blocking(move||{
         if package.photos.is_empty() || package.photos.len()>10{return Err("Send 1–10 photos per batch.".to_owned());}
-        let mut nonce=[0u8;12];
-        fs::File::open("/dev/urandom").and_then(|mut f|f.read_exact(&mut nonce)).map_err(|e|e.to_string())?;
+        let nonce=crate::runtime::nonce::<12>().map_err(|e|e.to_string())?;
         let id=package.token.clone().unwrap_or_else(||nonce.iter().map(|b|format!("{b:02x}")).collect::<String>());
         if id.len()!=24 || !id.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid package token.".into());}
         let directory=std::env::temp_dir().join(format!("gaudo-test-{id}"));
         static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
         let _guard=LOCK.lock().map_err(|e|e.to_string())?;
-        if package.token.is_none(){fs::DirBuilder::new().mode(0o700).create(&directory).map_err(|e|e.to_string())?;}
+        if package.token.is_none(){crate::runtime::private_dir(&directory).map_err(|e|e.to_string())?;}
         let result=(||{
             let mut rows=if package.token.is_some(){
                 let old:Value=serde_json::from_slice(&fs::read(directory.join("manifest.json")).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;

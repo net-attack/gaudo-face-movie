@@ -9,10 +9,9 @@ use axum::{
 use serde::Deserialize;
 use std::{
     fs,
-    io::{Read, Write},
-    os::unix::fs::DirBuilderExt,
+    io::Write,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -44,7 +43,6 @@ struct Options {
     duration: Option<f64>,
     audio_length: Option<f64>,
 }
-const BEATS: &str = include_str!("beats.py");
 
 fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Response, Error> {
     let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("");
@@ -54,8 +52,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
         return Err(error("Open the local studio to export."));
     }
     if action == "beats" {
-        let mut task = Command::new("python3")
-            .args(["-c", BEATS])
+        let mut task = crate::runtime::analyzer()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -74,21 +71,15 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
         if slot.is_some() {
             return Err(error("An export is already running."));
         }
-        let mut nonce = [0u8; 16];
-        fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut nonce))
-            .map_err(error)?;
+        let nonce = crate::runtime::nonce::<16>().map_err(error)?;
         let id = nonce.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let dir = std::env::temp_dir().join(format!("gaudo-{id}"));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dir)
-            .map_err(error)?;
+        crate::runtime::private_dir(&dir).map_err(error)?;
         let (dimensions,frame_bytes)=match q.scale.unwrap_or(2){
             2=>("1920x1080",1920*1080*4),4=>("3840x2160",3840*2160*4),_=>return Err(error("Unsupported output size."))
         };
         let spawn = (|| -> std::io::Result<Child> {
-            let mut cmd = Command::new("ffmpeg");
+            let mut cmd = crate::runtime::command(crate::runtime::helper("ffmpeg"));
             cmd.args([
                 "-hide_banner",
                 "-loglevel",

@@ -2,6 +2,17 @@
 
 Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It aligns photos by the eyes. Each new photo appears directly over the previous one; the following musical beat starts the optional zoom. Each incoming photo inherits the preceding camera in eye-normalized coordinates so eye position and scale match at the cut. When no musical camera cue fits, a short fallback move reveals the full new photo. NAS face landmarks are remeasured on an expanded region of the loaded preview before downscaling. The renderer uses the measured angle and spacing of the eyes for each photo. Strong head tilts can rotate the photo and its frame noticeably. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
 
+## Download and run
+
+Download the portable package for your system from [GitHub Releases](https://github.com/net-attack/gaudo-face-movie/releases/latest):
+
+- **Windows 10/11, x64:** Extract `gaudo-windows-x64-portable.zip` completely and double-click `gaudo.exe`.
+- **Linux, x86_64:** Extract `gaudo-linux-x86_64-portable.tar.gz` and run `./gaudo`. Requires glibc 2.35 or later (Ubuntu 22.04+, Debian 12+).
+
+Gaudo opens its local studio in your default browser. Keep the console window open while working; close it or press Ctrl+C to stop. Keep the `runtime` folder beside the executable. Rust, Python, FFmpeg and face recognition models are included or embedded; no separate installation is needed. A modern browser is required. The CPU music analyzer is included; optional Beat This! weights and your personal Synopticon database are not bundled. Downloads include SHA-256 checksums and third-party license notices.
+
+For developers, the release workflow builds native Windows and Linux packages, then tests the extracted archives with no Python or FFmpeg on PATH, including music analysis and MP4 export. Run **Portable release** manually for build artifacts, or push a `v*` tag to publish a release after both builds pass. See [packaging/requirements.txt](packaging/requirements.txt) for the Python build environment. Build WebAssembly and the Rust service first, then run `python -m PyInstaller --noconfirm packaging/analyzer.spec`, `python packaging/build.py` and `python packaging/smoke.py` on each target system.
+
 ## Start the studio
 
 Install Rust with Cargo and rustup, then run these commands from the project directory:

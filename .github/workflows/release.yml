@@ -1,0 +1,59 @@
+name: Portable release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
+        shell: bash
+      - run: cargo build --locked --release --target wasm32-unknown-unknown
+      - run: cargo test --locked --manifest-path server/Cargo.toml
+      - run: cargo build --locked --release --manifest-path server/Cargo.toml
+      - run: python -m pip install -r packaging/requirements.txt
+      - run: python -m PyInstaller --noconfirm packaging/analyzer.spec
+      - run: python packaging/build.py
+      - run: python packaging/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaudo-${{ runner.os }}
+          path: |
+            dist/*-portable.zip
+            dist/*-portable.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" artifacts/* --verify-tag --title "Gaudo $TAG" --notes "Fertige portable Pakete für Windows (x64) und Linux (x86_64). Archiv vollständig entpacken und gaudo.exe bzw. gaudo starten. FFmpeg, Gesichtserkennung und CPU-Musikanalyse sind enthalten. Die Oberfläche öffnet sich im Browser. Linux benötigt Ubuntu 22.04 oder neuer bzw. glibc 2.35+. Hinweise stehen in README.txt im Download."

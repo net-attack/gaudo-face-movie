@@ -1,5 +1,6 @@
 mod debug;
 mod export;
+mod runtime;
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -342,6 +343,15 @@ async fn synopticon_faces(
 
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("Gaudo {}\nUsage: gaudo [--no-browser]\nKeep this window open while using Gaudo. Press Ctrl+C to stop.", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|arg| arg == "--version") {
+        println!("Gaudo {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let client = Client::builder()
         .timeout(Duration::from_secs(45))
         .redirect(reqwest::redirect::Policy::none())
@@ -511,8 +521,14 @@ async fn main() {
         .route("/api/synology", post(api))
         .route("/api/synopticon/faces", post(synopticon_faces))
         .with_state(client);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8766")
-        .await
-        .expect("Port 8766 is already in use");
+    let listener = match tokio::net::TcpListener::bind("127.0.0.1:8766").await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("Gaudo could not start: {error}. Close any existing Gaudo window and try again.");
+            std::process::exit(1);
+        }
+    };
+    println!("Gaudo: http://127.0.0.1:8766\nKeep this window open. Press Ctrl+C to stop.");
+    if !args.iter().any(|arg| arg == "--no-browser") { runtime::open_studio(); }
     axum::serve(listener, app).await.unwrap();
 }
