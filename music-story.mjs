@@ -1,10 +1,24 @@
 import {musicPacing} from './music-engine.mjs';
 export const sourcePhoto=photo=>photo.sourcePhoto||photo;
 export const uniquePhotos=photos=>[...new Set(photos.map(sourcePhoto))];
+// Keep the full library intact; only the film gets a chronological, song-sized subset.
+export function fitMusicPhotos(input,audio,settings={}){
+ if(!audio||!input.length)return {photos:input,omitted:0};
+ const seconds=Math.min(Math.max(0,(settings.end??audio.duration??0)-(settings.start??0)),settings.duration>0?settings.duration:Infinity);
+ const cadence=musicPacing(audio,settings)?.seconds??Math.max(1/24,Number.isFinite(settings.min)?settings.min:.5);
+ const budget=Math.min(input.length,Math.floor(seconds*24+1e-8),Math.max(1,Math.floor(seconds/cadence+1e-8)));
+ if(budget>=input.length)return {photos:input,omitted:0};
+ const evenly=(rows,count)=>count<=0?[]:count===1?[rows[Math.floor((rows.length-1)/2)]]:Array.from({length:count},(_,i)=>rows[Math.round(i*(rows.length-1)/(count-1))]);
+ const pinned=input.map((photo,index)=>({photo,index})).filter(row=>row.photo.policy==='keep');
+ const chosen=new Set(evenly(pinned,Math.min(budget,pinned.length)).map(row=>row.index));
+ const remaining=input.map((_,index)=>index).filter(index=>!chosen.has(index));
+ for(const index of evenly(remaining,budget-chosen.size))chosen.add(index);
+ return {photos:input.filter((_,index)=>chosen.has(index)),omitted:input.length-chosen.size};
+}
 // Original photos stay unique in the gallery; each timeline occurrence has its own camera state.
 export function musicSequence(input,audio,settings={}){
- const sources=uniquePhotos(input),mode=settings.shortage;
- if(!sources.length||!audio||!['repeat','chorus'].includes(mode))return {photos:sources,mode:'once',repeated:0};
+ const fitted=fitMusicPhotos(uniquePhotos(input),audio,settings),sources=fitted.photos,mode=settings.shortage;
+ if(!sources.length||!audio||!['repeat','chorus'].includes(mode))return {photos:sources,mode:'once',repeated:0,omitted:fitted.omitted};
  const start=settings.start??0,end=settings.end??audio.duration??start;
  const seconds=Math.min(Math.max(0,end-start),settings.duration>0?settings.duration:Infinity);
  const cadence=musicPacing(audio,settings)?.seconds??Math.max(1/24,settings.max||2);
@@ -32,5 +46,5 @@ export function musicSequence(input,audio,settings={}){
   if(motif&&nextSection!==section)motif.complete=true;
   cursor++;
  }
- return {photos,mode,repeated:photos.length-seen.size};
+ return {photos,mode,repeated:photos.length-seen.size,omitted:fitted.omitted};
 }

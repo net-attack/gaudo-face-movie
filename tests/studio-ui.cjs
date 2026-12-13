@@ -21,6 +21,8 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const context=await browser.newContext({viewport:{width:1440,height:1100},reducedMotion:'reduce'});
   const page=await context.newPage();const errors=[];const requests=[];
   page.on('pageerror',error=>errors.push(error.message));
+  // Expose an internal loader only in this synthetic browser fixture.
+  await page.route('**/movie.js',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text())+'\nexport {loadPhotos};\n'});});
   const pngs=await page.evaluate(()=>Array.from({length:6},(_,i)=>{
    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const c=canvas.getContext('2d');
    c.fillStyle=['#a2b78a','#d5ba95','#99adb0','#b9a2a3','#bac4a5','#c6b383'][i];c.fillRect(0,0,640,480);
@@ -480,6 +482,31 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.locator('#dismiss-update').click();assert.equal(await page.locator('#update-available').isVisible(),false);
   await page.locator('#logout').click();await page.locator('#connection:not([hidden])').waitFor();
   assert.equal(connected,false);assert.equal(await page.locator('#nas-connect-prompt').isVisible(),false); // parent photos step hidden
+  await page.locator('#music').setInputFiles({name:'Bulk review.wav',mimeType:'audio/wav',buffer:music});
+  await page.waitForFunction(()=>document.querySelector('#audio-track-name').textContent==='Bulk review.wav');
+  await page.evaluate(async()=>{
+    for(const [id,value] of Object.entries({mode:'manual',photoQuality:'allow',syncMode:'beat',shortage:'trim',filmSeconds:'',minShot:'.25',maxShot:'2',fromDate:'',toDate:''}))document.getElementById(id).value=value;
+    const canvas=document.createElement('canvas');canvas.width=160;canvas.height=120;canvas.getContext('2d').fillRect(0,0,160,120);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    const files=Array.from({length:501},(_,i)=>Object.assign(new File([blob],'Bulk '+String(i).padStart(3,'0')+'.png'),{storyId:'bulk-'+i,taken:Date.UTC(2020,0,1)+i*86400000}));
+    const regions=files.map((_,i)=>i<500?{box:[.2,.1,.6,.8]}:undefined);
+    window.__bulkDone=undefined;window.__bulkTasks=[];
+    window.__bulkObserver=new PerformanceObserver(list=>{if(window.__bulkFinishedAt)window.__bulkTasks.push(...list.getEntries().map(row=>row.duration));});window.__bulkObserver.observe({type:'longtask'});
+    (await import('/movie.js')).loadPhotos(files,regions).then(ok=>{window.__bulkDone={ok,elapsed:performance.now()-window.__bulkFinishedAt};});
+  });
+  await page.locator('dialog.face-review').waitFor({timeout:45000});
+  await page.evaluate(()=>{window.__bulkFinishedAt=performance.now();});
+  await page.getByRole('button',{name:'Finish review',exact:true}).click();
+  await page.waitForFunction(()=>window.__bulkDone!==undefined,{},{timeout:20000});
+  const bulk=await page.evaluate(()=>{window.__bulkObserver.disconnect();return {...window.__bulkDone,longest:Math.max(0,...window.__bulkTasks)};});
+  assert.equal(bulk.ok,true);assert.ok(bulk.elapsed<10000,'Finishing a 500-photo batch must not hang the page');
+  assert.ok(bulk.longest<2000,'Review completion must not monopolize the browser main thread');
+  assert.equal(await page.locator('#photo-track button').count(),24);
+  assert.match(await page.locator('#scheduleWarning').textContent(),/Using 24 of 500 photos to fit the music/);
+  assert.match(await page.locator('#photo-track button').first().getAttribute('title'),/Bulk 000/);
+  assert.match(await page.locator('#photo-track button').last().getAttribute('title'),/Bulk 499/);
+  assert.equal(await page.locator('#exportMovie').isDisabled(),false);
+  console.log('500-photo review finish: '+Math.round(bulk.elapsed)+' ms; longest main-thread task: '+Math.round(bulk.longest)+' ms; 24 song-sized shots.');
   assert.deepEqual(errors,[]);
   console.log('Studio UI tests passed: navigation, NAS import, thumbnail/audio timeline, seeking, export summary, mobile layout, session restore and removal. Screenshots: '+values.output);
  }finally{if(browser)await browser.close();if(server){server.kill();await new Promise(resolve=>server.once('exit',resolve));}fs.rmSync(config,{recursive:true,force:true});}

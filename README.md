@@ -47,6 +47,8 @@ The preview has a **fullscreen** button, with play/pause and an exit control. Pr
 
 The photo gallery scrolls vertically, groups related photos chronologically and provides thumbnail sizing and selected/excluded filters. Include or exclude a photo directly; **Restore suggested selection** returns to the automatic proposal.
 
+If the selected photos exceed the soundtrack's shot budget, Gaudo automatically uses a chronological subset spread across the selection, prioritizing explicitly kept photos. The budget follows the musical cutting pace and any shorter film duration. The remaining photos stay in the local library and gallery; an on-screen count explains the subset. Finishing a large face review prepares the preview in small batches with progress, and diagnostic logging is batched to avoid repeated browser layout work.
+
 Local source-photo uploads are intentionally not supported; only a mosaic target portrait may be uploaded. Synology Photos supplies the person identity; local face detection refines the alignment of those imported photos. It is not a separate face-library management workflow.
 
 ## A library that gets faster as you use it

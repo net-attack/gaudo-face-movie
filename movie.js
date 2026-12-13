@@ -34,9 +34,17 @@ try {
 }
 
 const trace=document.querySelector("#trace");
+let pendingLogs=[],logFrame,lastFitNote='';
 function log(text) {
-  trace.append(document.createTextNode(new Date().toLocaleTimeString("en")+"  "+text+"\n"));
-  trace.scrollTop=trace.scrollHeight;
+  pendingLogs.push(new Date().toLocaleTimeString("en")+"  "+text+"\n");
+  if(logFrame)return;
+  logFrame=requestAnimationFrame(()=>{
+    logFrame=0;const fragment=document.createDocumentFragment();
+    for(const line of pendingLogs.splice(0))fragment.append(document.createTextNode(line));
+    trace.append(fragment);
+    while(trace.childNodes.length>2000)trace.firstChild.remove();
+    trace.scrollTop=trace.scrollHeight;
+  });
 }
 function stage(label,value,max) {
   reportTask('film',label,value,max,{priority:document.body.classList.contains('is-exporting')?100:70});
@@ -106,7 +114,7 @@ async function loadPhotos(selected, regions = [], signal) {
     if (!groups.length) throw Error("No verified face positions for this person were found. Check the assignments in Synology Photos, then refresh the catalog.");
     if(selected.length>1 && groups[0].photos.length<2)throw Error("Choose at least two photos showing the same person.");
     signal?.throwIfAborted();
-    selectGroup(groups[0],decoded,selected.length);
+    await selectGroup(groups[0],decoded,selected.length,signal);
     importedPhotos.forEach(p=>p.image.close());
     importedPhotos=decoded;
     const choices = document.querySelector("#face-choices");
@@ -125,9 +133,12 @@ async function loadPhotos(selected, regions = [], signal) {
   }
 }
 
-function selectGroup(group,decoded,total) {
+async function selectGroup(group,decoded,total,signal) {
   const matched=group.photos;
   status.textContent="Person selected · "+matched.length+" photos being aligned …";
+  stage('Preparing reviewed faces',0,matched.length);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  signal?.throwIfAborted();
 
   matched.forEach((photo,i)=>{
     photo.points=group.faces[i].points;
@@ -140,11 +151,23 @@ function selectGroup(group,decoded,total) {
       noseX>.15 && noseX<.85;
   });
   const scales=faceScaleCorrections(matched);
-  matched.forEach((photo,i)=>{photo.faceScale=scales[i];prepare(photo);});
+  let batchStarted=performance.now();
+  for(let i=0;i<matched.length;i++){
+    const photo=matched[i];photo.faceScale=scales[i];prepare(photo);
+    if(performance.now()-batchStarted>=8){
+      stage('Preparing reviewed faces',i+1,matched.length);
+      await new Promise(resolve=>setTimeout(resolve,0));
+      signal?.throwIfAborted();batchStarted=performance.now();
+    }
+  }
   play.disabled=false;
-  for(const photo of decoded) log(photo.name+" · "+(matched.includes(photo)?"in film":"skipped · no match for the selected person"));
-  finishTask('film');
+  const matchedSet=new Set(matched);
+  for(const photo of decoded) log(photo.name+" · "+(matchedSet.has(photo)?"verified face":"skipped · no match for the selected person"));
+  stage('Building your film preview',matched.length,matched.length);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  signal?.throwIfAborted();
   importSummary=matched.length+" of "+total+" photos with a verified face position. Unverified photos were skipped."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
+  finishTask('film');
 }
 function prepare(p) {
   const [[ax,ay],[bx,by]] = p.points;
@@ -317,7 +340,10 @@ function applyEdit(order,selection,restored,qualitySkipped=0){
   if($("inspector").open)inspect();
   resetStack();if($("selection-options").open)editor(pool,uniquePhotos(photos),applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
-  status.textContent=(sequence.repeated?photos.length+' shots · '+selectedSources.length+' unique photos · '+sequence.repeated+' reused · ':photos.length===1?"Still-image preview · ": "")+(sequence.repeated?"":(times.length-1)+" photos in film")+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
+  const fitNote=sequence.omitted?'Using '+uniquePhotos(photos).length+' of '+selectedSources.length+' photos to fit the music. All photos remain in Choose photos. ':'';
+  status.textContent=fitNote+(sequence.repeated?photos.length+' shots · '+uniquePhotos(photos).length+' unique photos · '+sequence.repeated+' reused · ':photos.length===1?"Still-image preview · ": "")+(sequence.repeated?"":(times.length-1)+" photos in film")+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
+  if(fitNote){$('scheduleWarning').textContent=fitNote+' '+plan.warning;$('scheduleWarning').hidden=false;}
+  if(fitNote&&fitNote!==lastFitNote)showStatus(fitNote);lastFitNote=fitNote;
   $("empty").hidden=photos.length>0;
   $("film-actions").hidden=photos.length<2;
   updateFilm({count:photos.length,available:pool.length,seconds:times.at(-1)||0,music:song?.file?.name});
@@ -646,7 +672,7 @@ window.addEventListener('gaudo:reviewface',async event=>{
   try{
     await reviewFaces([photo],undefined,{force:true});
     const group=confirmedGroup(importedPhotos)[0];
-    if(group)selectGroup(group,importedPhotos,importedPhotos.length);
+    if(group)await selectGroup(group,importedPhotos,importedPhotos.length);
   }catch(error){showStatus(error.message,{error:true});}
   finally{reviewingFace=false;}
 });
