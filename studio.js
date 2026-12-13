@@ -1,5 +1,6 @@
+import {highlightBudget,meetsVideoResolution} from "./photo-quality.mjs";
 import {reportTask,finishTask,showStatus} from "./activity.js";
-import {describe,highlights,styles,segment,reduceSimilar} from "./highlights.mjs";
+import {describe,highlights,styles,segment,reduceSimilar,highlightRecommendation} from "./highlights.mjs";
 import {schedule} from "./music-engine.mjs";
 const $=id=>document.getElementById(id);
 export let song=null;
@@ -47,14 +48,21 @@ function difference(a,b){
   const pose=p=>Math.atan2(p.points[1][1]-p.points[0][1],p.points[1][0]-p.points[0][0]);
   return sum/(108*3*255)+Math.min(.25,Math.abs(pose(a)-pose(b))*.3);
 }
+export function configureHighlightBudget(rows){
+  const custom=$('highlightStrategy').value==='custom';
+  $('manual-highlight-count').hidden=!custom;$('highlight-density-field').hidden=custom;
+  const recommendation=highlightRecommendation(rows,$('highlightDensity').value);
+  const target=custom?highlightBudget($('highlightCount').value):recommendation.count;
+  $('highlight-count-field').dataset.target=target;
+  $('highlight-summary').textContent=custom?target.toLocaleString('en')+' requested highlight photos.':`Around ${target.toLocaleString('en')} highlights from ${recommendation.total.toLocaleString('en')} photos across ${recommendation.days.toLocaleString('en')} capture days. Similar scenes and quality checks can reduce the final count.`;
+  return target;
+}
 export function autoPick(rows,styleName=$("cutStyle").value,reserve=1){
   const style=styles[styleName];
   const [start,end]=bounds();
   const duration=$("filmSeconds").valueAsNumber;
   const seconds=Math.min(song?end-start:style.seconds,duration>0?duration:Infinity);
-  const min=Math.max(1/24,$("minShot").valueAsNumber||.5);
-  const max=Math.max(min,$("maxShot").valueAsNumber||2);
-  const target=$("storyCount").valueAsNumber>0?Math.floor($("storyCount").valueAsNumber):Math.max(1,Math.ceil(seconds/Math.max(min,Math.min(max,style.pace))));
+  const target=$("storyCount").valueAsNumber>0?Math.floor($("storyCount").valueAsNumber):($('highlightStrategy').value==='custom'?highlightBudget($('highlightCount').value):(Number($('highlight-count-field').dataset.target)||configureHighlightBudget(rows)));
   for(const row of rows)row.feature??=describe(row.image);
   return highlights(rows,Math.min(rows.length,target*reserve),style,{
     seed:$("storySeed").valueAsNumber,coverage:$("storyCoverage").valueAsNumber,
@@ -64,7 +72,7 @@ export function autoPick(rows,styleName=$("cutStyle").value,reserve=1){
   });
 }
 export function suggested(pool){
-  const eligible=dated(pool).filter(p=>p.policy!=="exclude");
+  const eligible=dated(pool).filter(p=>p.policy!=="exclude"&&($("photoQuality").value==="allow"||($("photoQuality").value==="source"?meetsVideoResolution(p.file.sourceResolution,Number($("exportScale").value)):Boolean(p.file.sourceResolution))));
   const set=new Set(pickEligible(eligible));
   return eligible.filter(p=>p.policy==="keep" || set.has(p));
 }
@@ -102,7 +110,7 @@ export function timeline(photos,restored){
   const number=(id,fallback)=>$(id).valueAsNumber>=0?$(id).valueAsNumber:fallback;
   plan=restored??schedule(n,song,{
     shots:photos,shortage:$("shortage").value,style:$("storyTransition").value,start,end,min:number("minShot",.5),max:number("maxShot",2),
-    duration:!song && $("mode").value==="auto" ? Math.min(number("filmSeconds",Infinity),styles[$("cutStyle").value].seconds,n*number("maxShot",2)) : number("filmSeconds",0),transition:!$("cameraZoom").checked?0:number("zoomSeconds",null),
+    duration:!song && $("mode").value==="auto" ? number("filmSeconds",n*Math.max(number("minShot",.5),Math.min(number("maxShot",2),styles[$("cutStyle").value].pace))) : number("filmSeconds",0),transition:!$("cameraZoom").checked?0:number("zoomSeconds",null),
     mode:$("syncMode").value,intensity:number("intensity",1),
     accent:number("accent",1),structure:number("structure",1),speed:$("adaptiveSpeed").checked,
     markers:manualFrames});
@@ -168,8 +176,11 @@ function renderGallery(){
         const name=document.createElement('small');name.textContent=photo.name;name.title=photo.name;
         const date=document.createElement('small');date.textContent=photo.taken?new Date(photo.taken).toLocaleDateString('en',{day:'numeric',month:'short'}):'Date unknown';
         card.append(label,name,date);
+        const resolution=document.createElement('small'),size=photo.file.sourceResolution;resolution.textContent=size?'Original: '+size.width.toLocaleString('en')+' × '+size.height.toLocaleString('en'):'Original resolution unknown';card.append(resolution);
+        const faceButton=document.createElement('button');faceButton.type='button';faceButton.className='reset-photo';faceButton.dataset.icon='face';faceButton.textContent='Choose face…';
+        faceButton.onclick=()=>window.dispatchEvent(new CustomEvent('gaudo:reviewface',{detail:{storyId:photo.file.storyId}}));card.append(faceButton);
         if(photo.file?.synologyUrl){
-          const link=document.createElement('a');link.className='nas-photo-link';link.textContent='Show in Synology Photos';
+          const link=document.createElement('a');link.className='nas-photo-link';link.dataset.icon='nas';link.textContent='Show in Synology Photos';
           link.href=photo.file.synologyUrl;link.target='_blank';link.rel='noopener noreferrer';
           link.setAttribute('aria-label','Show '+photo.name+' in Synology Photos');card.append(link);
         }

@@ -1,11 +1,15 @@
+import {isRawPhoto} from "./photo-formats.mjs";
+import {prepareMosaic} from "./mosaic.js";
+import {sourceResolution,meetsVideoResolution,highlightBudget} from "./photo-quality.mjs";
+import {personFaceRegion} from "./face-identity.mjs";
 import {nasPhotoUrl} from "./nas-links.mjs";
 import {reportTask,finishTask,showStatus} from "./activity.js";
 import {setConnectionState,showStep} from "./workflow.js";
-import {cachedValue,groupKey,registerGroup,trimCache} from "./library-cache.mjs";
+import {cacheRead,cacheWrite,cachedValue,groupKey,registerGroup,trimCache} from "./library-cache.mjs";
 import {PersonLibrary} from "./library-session.mjs";
 import {renderPeople} from "./person-picker.js";
 import {describe} from "./highlights.mjs";
-import {autoPick} from "./studio.js";
+import {autoPick,configureHighlightBudget} from "./studio.js";
 import {fromBox,targetRegion} from "./recognition.js";
 export function setupImport(loadPhotos, debug) {
   const panel = document.querySelector("#synology");
@@ -56,6 +60,7 @@ export function setupImport(loadPhotos, debug) {
   // Migrate away from browser-held session tokens.
   try { sessionStorage.removeItem("gaudo.synology.tabSession");localStorage.removeItem("gaudo.synology.connection"); } catch {}
   function forgetSession() {
+    window.dispatchEvent(new Event('gaudo:libraryreset'));
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     sid = undefined;library?.abort();library=null;runController?.abort();personVersion++;
     people.replaceChildren();
@@ -129,11 +134,17 @@ export function setupImport(loadPhotos, debug) {
     if(!response.ok)throw Error(await response.text());
     await restoreSession(await response.json());
   });
+  function updateRecommendation(rows=[]){
+    if(document.getElementById('mode').value!=='auto')return;
+    const quality=document.getElementById('photoQuality').value,scale=Number(document.getElementById('exportScale').value);
+    const eligible=debug.candidates(rows).filter(item=>!isRawPhoto(item)).filter(item=>quality==='allow'||(quality==='source'?meetsVideoResolution(sourceResolution(item),scale):Boolean(sourceResolution(item))));
+    configureHighlightBudget(eligible);
+  }
   people.onchange=()=>{
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     runController?.abort();library?.abort();personVersion++;
     importButton.disabled=true;document.getElementById('refresh-library').disabled=!people.value;preparedPerson=null;preparedKeys.clear();
-    debug.reset();
+    debug.reset();window.dispatchEvent(new Event('gaudo:libraryreset'));
     if(!people.value)return;
     const selected=people.selectedOptions[0],person=people.value,version=personVersion;
     const group=groupKey({source:source||nas,account,team,person});
@@ -141,11 +152,11 @@ export function setupImport(loadPhotos, debug) {
     const sessionId=sid;
     library=new PersonLibrary({group,expected,
       request:(operation,image,signal)=>{if(sid!==sessionId)throw new DOMException('Connection changed','AbortError');return request({...operation,person_id:Number(person)},image,signal);},
-      progress:({cached,loaded,total,offline,complete,phase})=>{
+      progress:({cached,loaded,total,offline,complete,phase,updating})=>{
         if(version!==personVersion)return;
         const key=phase==='previews'?'preview-cache':'catalog';
-        if(cached||offline||complete){finishTask(key);return;}
-        const label=(phase==='previews'?'Caching photo previews':'Building local catalog')+' · '+loaded.toLocaleString('en')+' / '+total.toLocaleString('en')+' photos';
+        if(cached||offline||complete){finishTask(key);if(cached)showStatus(loaded.toLocaleString('en')+' catalog entries loaded from local cache'+(offline?' · NAS currently unavailable':'.'));return;}
+        const label=(phase==='previews'?'Opening photo previews':phase==='check'?'Checking catalog changes on NAS':updating?'Updating catalog from NAS':'Building local catalog')+' · '+loaded.toLocaleString('en')+' / '+total.toLocaleString('en')+' photos';
         reportTask(key,label,loaded,total,{priority:phase==='previews'?10:20});
       }
     });
@@ -154,15 +165,17 @@ export function setupImport(loadPhotos, debug) {
       await registerGroup(group,selected.text,{source:source||nas,account,team});
       const rows=await selectedLibrary.catalog();
       if(version!==personVersion)return;
-      finishTask('catalog');
-      importButton.disabled=rows.length<2;
+      finishTask('catalog');updateRecommendation(rows);
+      const usable=rows.filter(row=>!isRawPhoto(row)).length;document.getElementById('photo-format-summary').textContent=(rows.length-usable).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
+      importButton.disabled=usable<2;
       message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Choose a date range or prepare your film.';
-      selectedLibrary.prefetch(rows,6).catch(error=>{if(version!==personVersion)return;finishTask('preview-cache');if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
+      selectedLibrary.prefetch(rows.filter(row=>!isRawPhoto(row)),6).catch(error=>{if(version!==personVersion)return;finishTask('preview-cache');if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
     },{lock:false});
   };
   document.getElementById('refresh-library').onclick=()=>run(async()=>{
     if(!library)return;
     const selectedLibrary=library,version=personVersion;
+    selectedLibrary.faceRefresh=Date.now();preparedPerson=null;preparedKeys.clear();
     await selectedLibrary.catalog({refresh:true});
     if(version===personVersion)message.textContent='Photo catalog refreshed. Prepare the film to include any new moments.';
   },{lock:false});
@@ -205,6 +218,7 @@ export function setupImport(loadPhotos, debug) {
         debug.stage(output.textContent,completed,wanted);
         const item=(await request({...base,offset})).list?.[0];
         if(!item || seen.has(item.id))throw Error("The album changed during sampling. Try again.");
+        if(isRawPhoto(item)){debug.log('Skipped RAW photo: '+item.filename);continue;}
         seen.add(item.id);
         const thumb=item.additional?.thumbnail;
         let blob;
@@ -254,18 +268,27 @@ export function setupImport(loadPhotos, debug) {
     const current=()=>{signal.throwIfAborted();if(version!==personVersion)throw new DOMException('Person changed','AbortError');};
     const group=selectedLibrary.group;
     debug.stage('Opening your local photo catalog …');
-    const catalog=await selectedLibrary.catalog();current();debug.updateCatalog(catalog);
+    const fullCatalog=await selectedLibrary.catalog();current();
+    const catalog=fullCatalog.filter(row=>!isRawPhoto(row));
+    document.getElementById('photo-format-summary').textContent=(fullCatalog.length-catalog.length).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
+    debug.updateCatalog(catalog);
+    if(document.getElementById('project-mode').value==='mosaic'){
+      debug.finish();await prepareMosaic({rows:debug.candidates(catalog),allRows:catalog,library:selectedLibrary,group,request,signal,nas,team});current();preparedPerson=person;return;
+    }
     let candidates=debug.candidates(catalog),mode=document.getElementById('mode').value;
-    if(candidates.length<2){debug.reselect();message.textContent='Choose a date range with at least two matching photos.';return;}
-    if(mode==='auto'&&candidates.length>600){
-      // Evenly distributed neighborhoods preserve short sequences without downloading every thumbnail.
-      const sample=new Map(),blocks=100;
+    const quality=document.getElementById('photoQuality').value,scale=Number(document.getElementById('exportScale').value);
+    if(quality!=='allow'){const before=candidates.length;candidates=candidates.filter(item=>quality==='source'?meetsVideoResolution(sourceResolution(item),scale):Boolean(sourceResolution(item)));debug.log((before-candidates.length)+' photos excluded by original resolution or missing dimensions');}
+    if(candidates.length<2){debug.reselect();message.textContent='Choose a date range and quality setting with at least two matching photos.';return;}
+    const target=mode==='auto'?configureHighlightBudget(candidates):0;
+    const budget=mode==='auto'?highlightBudget(document.getElementById('storyCount').valueAsNumber>0?Math.floor(document.getElementById('storyCount').valueAsNumber):target,3):Infinity;
+    if(mode==='auto'&&candidates.length>Math.max(600,budget)){
+      const sample=new Map(),sampleCount=Math.max(600,budget),blocks=Math.ceil(sampleCount/6);
       for(let block=0;block<blocks;block++){
-        const offset=Math.round(block*Math.max(0,candidates.length-6)/(blocks-1));
+        const offset=Math.round(block*Math.max(0,candidates.length-6)/Math.max(1,blocks-1));
         for(const row of candidates.slice(offset,offset+6))sample.set(row.id,row);
       }
       candidates=[...sample.values()];
-      debug.log('Fast scene analysis: '+candidates.length+' samples from '+catalog.length+' catalog photos');
+      debug.log('Scene analysis: '+candidates.length+' samples from '+catalog.length+' catalog photos');
     }
     if(mode==='auto'&&candidates.length>60){
       for(let offset=0;offset<candidates.length;offset+=4){
@@ -296,15 +319,36 @@ export function setupImport(loadPhotos, debug) {
       }
       current();if(!blob)continue;
       const file=new File([blob],item.filename||'Photo '+item.id);
-      file.synologyUrl=nasPhotoUrl(nas,team,item.id);
+      file.synologyUrl=nasPhotoUrl(nas,team,item.id);file.sourceResolution=sourceResolution(item);
       file.taken=item.taken;file.storyId=JSON.stringify([group,item.id,thumb?.cache_key]);file.cacheGroup=group;file.cacheKey=JSON.stringify([item.id,thumb?.cache_key]);
       const sessionSid=sid;
+      file.loadOriginal=async(signal)=>{if(sid!==sessionSid)throw Error('The Synology connection changed. Reload this person.');return request({kind:'original',id:item.id},true,signal);};
       file.exportSources=(width,height)=>{
         const load=operation=>async(signal)=>{if(sid!==sessionSid)throw Error('The Synology connection changed. Reload this person before exporting.');return request(operation,true,signal);};
         const original=load({kind:'original',id:item.id}),xl=load({kind:'image',id:Number(thumb?.unit_id??item.id),cache_key:String(thumb?.cache_key??''),size:'xl'});
         return ['none','converting'].includes(thumb?.xl)?[original]:Math.max(width,height)<=1600?[xl,original]:[original,xl];
       };
-      selected.push(file);regions.push(targetRegion(item,person));
+      file.loadFaceRegions=async()=>{
+        if(sid!==sessionSid)throw Error('The Synology connection changed. Reload this person.');
+        return (await request({kind:'faces',id:item.id})).list;
+      };
+      // Read the face-level identity from DSM; album membership alone cannot identify a face.
+      let region;
+      try {
+        const identityKey=JSON.stringify([item.id,thumb?.cache_key]);
+        let saved=await cacheRead(group,'identity-v1',identityKey);
+        if(!saved || saved.fetched<(selectedLibrary.faceRefresh||0) || Date.now()-saved.fetched>15*60*1000){
+          saved={fetched:Date.now(),data:await request({kind:'faces',id:item.id},false,signal)};
+          await cacheWrite(group,'identity-v1',identityKey,saved);
+        }
+        const faces=saved.data;file.nasFaces=faces.list;
+        region=personFaceRegion(faces.list,person);
+      } catch(error) {
+        current();
+        if(error.sessionExpired)throw error;
+        debug.log(file.name+' · NAS face positions unavailable; checking saved catalog');
+      }
+      selected.push(file);regions.push(region);
       debug.stage('Preparing photo '+(index+1)+' / '+candidates.length,index+1,candidates.length);
     }
     if(selected.length<2)throw Error('At least two matching photos are needed in this date range.');
@@ -312,8 +356,8 @@ export function setupImport(loadPhotos, debug) {
     // Synology is authoritative; consult an optional local Synopticon catalog only for missing boxes.
     if(missing.length){
       try{
-        const response=await fetch('/api/synopticon/faces',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({space:team?'shared':'personal',person_id:Number(person),photo_ids:missing.map(index=>candidates[index].id)})});
-        if(response.ok){const known=await response.json();missing.forEach(index=>{regions[index]=known[String(candidates[index].id)]||regions[index];});}
+        const response=await fetch('/api/synopticon/faces',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({space:team?'shared':'personal',person_id:Number(person),photo_ids:missing.map(index=>JSON.parse(selected[index].cacheKey)[0])})});
+        if(response.ok){const known=await response.json();missing.forEach(index=>{regions[index]=known[String(JSON.parse(selected[index].cacheKey)[0])]||regions[index];});}
       }catch(error){current();debug.log('Optional local face catalog unavailable');}
     }
     current();
@@ -335,7 +379,9 @@ export function setupImport(loadPhotos, debug) {
     const saved=await connectionStatus();
     if(saved.connected)await restoreSession(saved);
   }).finally(()=>debug.ready());
+  window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();});
   return {refresh(){
+    updateRecommendation(library?.rows||[]);
     if(!preparedPerson||preparedPerson!==people.value||!library)return false;
     clearTimeout(refreshTimer);runController?.abort();
     refreshTimer=setTimeout(()=>run(prepareFilm,{lock:false}),180);return true;

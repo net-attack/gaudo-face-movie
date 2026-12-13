@@ -1,3 +1,4 @@
+mod mosaic;
 mod updates;
 mod connection;
 mod quickconnect;
@@ -60,6 +61,9 @@ enum Operation {
         cache_key: String,
         size: String,
     },
+    Faces {
+        id: u64,
+    },
     Original {
         id: u64,
     },
@@ -118,6 +122,7 @@ async fn api(
     }
     let prefix = if team { "SYNO.FotoTeam" } else { "SYNO.Foto" };
     let mut params = Vec::<(&str, String)>::new();
+    let original=matches!(&r.operation,Operation::Original{..});
     let image = matches!(
         &r.operation,
         Operation::Image { .. } | Operation::Original { .. }
@@ -181,6 +186,10 @@ async fn api(
             } else {
                 (format!("{prefix}.Browse.Item"), "list", "1")
             }
+        }
+        Operation::Faces { id } => {
+            params.push(("id_item", id.to_string()));
+            (format!("{prefix}.Browse.Item"), "list_face", "7")
         }
         Operation::Image {
             id,
@@ -257,6 +266,13 @@ async fn api(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_owned();
+    if original {
+        let attachment=response.headers().get("content-disposition").and_then(|value|value.to_str().ok()).unwrap_or("").to_lowercase();
+        let raw=["raw","raf","nef","nrw","cr2","cr3","crw","arw","sr2","srf","dng","rw2","rwl","orf","ori","pef","ptx","srw","x3f","3fr","fff","iiq","mos","mrw","erf","mef","kdc","dcr","k25","r3d","rwz"];
+        let raw_name=raw.iter().any(|extension|attachment.split(['"',';',' ']).any(|part|part.ends_with(&format!(".{extension}"))));
+        let raw_mime=raw.iter().any(|extension|mime.to_lowercase().ends_with(&format!("-{extension}")))||mime.to_lowercase().contains("/raw");
+        if raw_name||raw_mime{return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE,"Camera RAW originals are excluded. Choose JPEG, PNG, HEIC, TIFF or WebP photos.".into()));}
+    }
     let bytes = response
             .bytes()
             .await
@@ -265,6 +281,8 @@ async fn api(
         || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         || bytes.starts_with(b"GIF8")
         || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
+        || bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*")
+        || bytes.starts_with(b"II+\0") || bytes.starts_with(b"MM\0+") || bytes.starts_with(b"BM")
         || bytes.get(4..8) == Some(b"ftyp");
     if image && (image_signature || mime.starts_with("image/")) {
         return Ok((
@@ -392,7 +410,18 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
+        .route("/mosaic-targets.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-targets.mjs"))}))
+        .route("/mosaic-viewer.js",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-viewer.js"))}))
+        .route("/mosaic-viewport.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-viewport.mjs"))}))
+        .route("/mosaic.js",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic.js") )}))
+        .route("/mosaic-worker.js",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-worker.js") )}))
+        .route("/mosaic-plan.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-plan.mjs") )}))
+        .route("/photo-formats.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../photo-formats.mjs"))}))
+        .route("/original-photo.js",get(||async{([("content-type","text/javascript")],include_str!("../../original-photo.js"))}))
         .route("/preview.js",get(||async{([("content-type","text/javascript")],include_str!("../../preview.js"))}))
+        .route("/face-review.js",get(||async{([("content-type","text/javascript")],include_str!("../../face-review.js"))}))
+        .route("/photo-quality.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../photo-quality.mjs"))}))
+        .route("/face-identity.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../face-identity.mjs"))}))
         .route("/nas-links.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../nas-links.mjs"))}))
         .route("/updates.js",get(||async{([("content-type","text/javascript")],include_str!("../../updates.js"))}))
         .route("/activity.js",get(||async{([("content-type","text/javascript")],include_str!("../../activity.js"))}))
@@ -401,12 +430,23 @@ async fn main() {
         .route("/library-session.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-session.mjs"))}))
         .route("/person-picker.js",get(||async{([("content-type","text/javascript")],include_str!("../../person-picker.js"))}))
         .route("/cache-settings.js",get(||async{([("content-type","text/javascript")],include_str!("../../cache-settings.js"))}))
+        .route("/models/ssd_mobilenetv1_model-shard1",get(||async{([("content-type","application/octet-stream")],include_bytes!("../../models/ssd_mobilenetv1_model-shard1").as_slice())}))
+        .route("/models/ssd_mobilenetv1_model-shard2",get(||async{([("content-type","application/octet-stream")],include_bytes!("../../models/ssd_mobilenetv1_model-shard2").as_slice())}))
+        .route("/models/ssd_mobilenetv1_model-weights_manifest.json",get(||async{([("content-type","application/json")],include_bytes!("../../models/ssd_mobilenetv1_model-weights_manifest.json").as_slice())}))
+        .route("/brand/ui-icons.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/ui-icons.webp").as_slice())}))
+        .route("/brand/run-sprite.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/run-sprite.webp").as_slice())}))
+        .route("/brand/welcome.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/welcome.webp").as_slice())}))
+        .route("/brand/photos.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/photos.webp").as_slice())}))
+        .route("/brand/loading.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/loading.webp").as_slice())}))
+        .route("/brand/ready.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/ready.webp").as_slice())}))
+        .route("/brand/film.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/film.webp").as_slice())}))
+        .route("/brand/play.webp",get(||async{([("content-type","image/webp")],include_bytes!("../../brand/play.webp").as_slice())}))
         .route("/brand/mascot.jpg",get(||async{([("content-type","image/jpeg")],include_bytes!("../../brand/mascot.jpg").as_slice())}))
         .route("/studio.css",get(||async{([("content-type","text/css")],include_str!("../../studio.css"))}))
         .route("/workflow.js",get(||async{([("content-type","text/javascript")],include_str!("../../workflow.js"))}))
         .route("/film-timeline.js",get(||async{([("content-type","text/javascript")],include_str!("../../film-timeline.js"))}))
         .route("/face-geometry.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../face-geometry.mjs")) }))
-        .merge(export::routes()).merge(debug::routes())
+        .merge(export::routes()).merge(debug::routes()).merge(mosaic::routes())
         .route("/photo-cache.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../photo-cache.mjs")) }))
         .route("/story-plan.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../story-plan.mjs")) }))
         .route("/highlights.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../highlights.mjs")) }))

@@ -1,6 +1,17 @@
+import {originalBitmap} from "./original-photo.js";
 import {cachedFeature} from "./photo-cache.mjs";
-let loading;
-function loadModels() {
+let loading,backendReady,ssdLoading,inferenceQueue=Promise.resolve();
+async function prepareBackend(){
+  if(!backendReady)backendReady=(async()=>{
+    const tf=faceapi.tf;
+    try{if(await tf.setBackend('webgl')===false)throw Error('WebGL unavailable');}
+    catch{await tf.setBackend('cpu');}
+    await tf.ready?.();
+  })().catch(error=>{backendReady=undefined;throw error;});
+  return backendReady;
+}
+async function loadModels() {
+  await prepareBackend();
   if (!loading) {
     const nets = faceapi.nets;
     loading = Promise.all([nets.tinyFaceDetector, nets.faceLandmark68Net]
@@ -14,8 +25,21 @@ const center = points => [
   points.reduce((v,p) => v+p.y,0)/points.length
 ];
 
-export async function detect(image, region, descriptors=true, upscale=1.5, inputSize=region?416:608) {
-  await loadModels();
+// Only one inference may use the shared TensorFlow backend while it can fall back to CPU.
+export function detect(...args){
+  const task=inferenceQueue.then(async()=>{
+    try{return await detectImage(...args);}
+    catch(error){
+      if(error.scanStage!=='model'&&!['InvalidStateError','NotSupportedError','AbortError'].includes(error.name)&&faceapi.tf.getBackend()==='webgl'){
+        await faceapi.tf.setBackend('cpu');return detectImage(...args);
+      }
+      throw error;
+    }
+  });
+  inferenceQueue=task.catch(()=>{});return task;
+}
+async function detectImage(image, region, descriptors=true, upscale=1.5, inputSize=region?416:608,detector="tiny") {
+  try{await loadModels();}catch(error){error.scanStage='model';throw error;}
   if(descriptors && !faceapi.nets.faceRecognitionNet.isLoaded)await faceapi.nets.faceRecognitionNet.loadFromUri("./models");
   const surface = document.createElement("canvas");
   const [rx,ry,rw,rh]=region || [0,0,1,1];
@@ -26,7 +50,12 @@ export async function detect(image, region, descriptors=true, upscale=1.5, input
   surface.width = Math.max(1,Math.round(sw*scale));
   surface.height = Math.max(1,Math.round(sh*scale));
   surface.getContext("2d").drawImage(image,sx,sy,sw,sh,0,0,surface.width,surface.height);
-  const task = faceapi.detectAllFaces(surface,new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:0.2}))
+  if(detector==='ssd'){
+    ssdLoading??=faceapi.nets.ssdMobilenetv1.loadFromUri('./models').catch(error=>{ssdLoading=undefined;error.scanStage='model';throw error;});
+    await ssdLoading;
+  }
+  const options=detector==='ssd'?new faceapi.SsdMobilenetv1Options({minConfidence:.3}):new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:0.2});
+  const task = faceapi.detectAllFaces(surface,options)
     .withFaceLandmarks();
   const detected=await (descriptors?task.withFaceDescriptors():task);
   return detected.map(({landmarks, descriptor, detection}) => {
@@ -61,20 +90,22 @@ export async function fromBox(image, box, options={}) {
     const pixels=context.getImageData(0,0,sample.width,sample.height).data;
     const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",pixels));
     const hash=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
-    const key=JSON.stringify(["landmarks-416-608-v1",image.width,image.height,box,hash]);
+    const key=JSON.stringify(["landmarks-416-608-ssd-v2",image.width,image.height,box,hash]);
     return cachedFeature(key,()=>measureBox(image,box));
   }
   return measureBox(image,box);
 }
 async function measureBox(image,box){
-  for(const inputSize of [416,608]){
-    const candidates=(await detect(image,box,false,1.5,inputSize))
+  // Keep the normal path fast; only difficult crops need the stronger detector.
+  for(const [detector,inputSize] of [['tiny',416],['tiny',608],['ssd',608]]){
+    // SSD needs surrounding context on some small/profile faces; identity stays constrained to the selected box.
+    const candidates=(await detect(image,detector==='ssd'?undefined:box,false,1.5,inputSize,detector))
       .filter(face=>validLandmarks(face,image))
       .map(face=>({face,score:overlap(face.box,box)})).sort((a,b)=>b.score-a.score);
     if(candidates[0]?.score>=0.3 && (!candidates[1] || candidates[0].score-candidates[1].score>0.1))
-      return {...candidates[0].face,source:"Verified eye, nose and mouth geometry on displayed photo"};
+      return {...candidates[0].face,source:detector==='ssd'?"Face geometry refined with the detailed detector":"Verified eye, nose and mouth geometry on displayed photo"};
   }
-  // A landmark predictor assumes a face is present, even on an empty crop.
+  // Do not infer landmarks on an unverified crop or substitute a neighboring face.
   return null;
 }
 function validLandmarks(face,image){
@@ -169,4 +200,51 @@ export function assign(photos) {
     p.points=match.points;
     return true;
   });
+}
+
+// Scan overlapping tiles so small faces are not lost when the whole photo is resized.
+export async function scanFaces(photo,{signal,progress=()=>{},onFaces=()=>{},region}={}){
+  const check=()=>signal?.throwIfAborted();
+  await prepareBackend();check();
+  const backend=()=>faceapi.tf.getBackend()==='webgl'?'GPU (WebGL)':'CPU';
+  let original,surface;
+  try{
+    progress('Loading detailed photo for local scan …');
+    try{original=await originalBitmap(photo.file,signal);}catch(error){error.scanStage='image';throw error;}
+    check();surface=original;
+    const tiles=[];
+    const positions=size=>{const out=[0];for(let value=600;value<size-800;value+=600)out.push(value);if(size>800)out.push(size-800);return [...new Set(out)];};
+    const left=region?Math.max(0,Math.floor((region[0]-region[2])*surface.width)):0,top=region?Math.max(0,Math.floor((region[1]-region[3])*surface.height)):0;
+    const width=region?Math.min(surface.width-left,Math.ceil(region[2]*3*surface.width)):surface.width,height=region?Math.min(surface.height-top,Math.ceil(region[3]*3*surface.height)):surface.height;
+    for(const y of positions(height))for(const x of positions(width))tiles.push([left+x,top+y,Math.min(800,width),Math.min(800,height)]);
+    const run=async()=>{
+      const faces=[];
+      progress(`Scanning all faces · ${backend()} · detailed detector`);
+      for(const face of await detect(surface,undefined,false,1.5,608,'ssd')){
+        const map=([x,y])=>[x*photo.image.width/surface.width,y*photo.image.height/surface.height];
+        face.points=face.points.map(map);
+        if(face.features)for(const key of Object.keys(face.features))face.features[key]=face.features[key].map(map);
+        faces.push(face);
+      }
+      check();onFaces(faces);
+      for(const [index,[x,y,w,h]] of tiles.entries()){
+        check();progress(`Scanning faces locally · ${backend()} · ${index+1} / ${tiles.length}`);
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const tile=await createImageBitmap(surface,x,y,w,h);
+        try{
+          for(const face of await detect(tile,undefined,false,1.5,608)){
+            if(!validLandmarks(face,tile))continue;
+            const map=([a,b])=>[(x+a)*photo.image.width/surface.width,(y+b)*photo.image.height/surface.height];
+            face.points=face.points.map(map);
+            if(face.features)for(const key of Object.keys(face.features))face.features[key]=face.features[key].map(map);
+            const [a,b,c,d]=face.box;face.box=[(x+a*w)/surface.width,(y+b*h)/surface.height,c*w/surface.width,d*h/surface.height];
+            if(!faces.some(other=>overlap(other.box,face.box)>.35))faces.push(face);
+          }
+        }finally{tile.close();}
+      }
+      onFaces(faces);return faces;
+    };
+    const faces=await run();
+    return {faces,backend:backend()};
+  }finally{original?.close();}
 }

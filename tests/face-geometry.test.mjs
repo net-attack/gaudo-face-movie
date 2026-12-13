@@ -42,3 +42,18 @@ test("Multi-feature overlap keeps expression changes below eye changes",()=>{
   assert.equal(overlapFitness(reference,reference).error,0);
   assert.ok(overlapFitness(reference,smile).error<overlapFitness(reference,poorEyes).error);
 });
+
+test('Multi-point scale corrects eye measurement drift and ignores changing smiles',async()=>{
+ const {faceScaleCorrections}=await import('../face-geometry.mjs');
+ const features={eyeCorners:[[-6,-1],[-4,-1],[4,-1],[6,-1]],noseBridge:[[0,1],[0,2],[0,3]],noseTip:[[0,5],[-1,5],[1,5]],mouthCorners:[[-3,9],[3,9]],jaw:[[-8,4],[-6,10],[0,13],[6,10],[8,4]]};
+ const normal={points:[[-5,0],[5,0],[0,5],[0,9]],features};
+ const drift={...normal,points:[[-5.5,0],[5.5,0],[0,5],[0,9]]};
+ const smile={...normal,features:{...features,mouthCorners:[[-5,12],[5,12]],jaw:features.jaw.map(([x,y])=>[x,y+3])}};
+ const scales=faceScaleCorrections([normal,normal,normal,drift,smile]);
+ assert.ok(Math.abs(scales[0]-1)<.001);
+ assert.ok(Math.abs(scales[3]-1.1)<.01,'Stable landmark distances repair a 10% eye-distance error');
+ assert.ok(Math.abs(scales[4]-1)<.01,'Expression should not change face size');
+ const extreme={...normal,points:[[-10,0],[10,0],[0,5],[0,9]]};
+ assert.equal(faceScaleCorrections([normal,normal,normal,extreme])[3],1.15);
+ assert.deepEqual(faceScaleCorrections([{points:normal.points},{points:normal.points}]),[1,1]);
+});

@@ -13,6 +13,7 @@ pub struct Options{#[serde(default)] force:bool}
 fn asset_name()->Option<&'static str>{
     if cfg!(all(target_os="windows",target_arch="x86_64")){Some("gaudo-windows-x64-portable.zip")}
     else if cfg!(all(target_os="linux",target_arch="x86_64")){Some("gaudo-linux-x86_64-portable.tar.gz")}
+    else if cfg!(all(target_os="macos",target_arch="aarch64")){Some("gaudo-macos-arm64-portable.tar.gz")}
     else{None}
 }
 fn select_release<'a>(releases:&'a [Value],current:&Version)->Option<(&'a Value,Version)>{

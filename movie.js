@@ -1,11 +1,14 @@
+import {meetsVideoResolution,meetsRenderedResolution} from "./photo-quality.mjs";
+import {reviewFaces} from "./face-review.js";
+import {confirmedGroup} from "./face-identity.mjs";
 import {reportTask,finishTask,showStatus} from "./activity.js";
 import {cacheRead,cacheWrite,cacheEpoch} from "./library-cache.mjs";
 import {updateFilm,setExportBusy,finishStartup,startupStage} from "./workflow.js";
 import {renderFilmTimeline,updateTimelinePosition} from "./film-timeline.js";
-import {cameraPath,overlapFitness} from "./face-geometry.mjs";
+import {cameraPath,overlapFitness,faceScaleCorrections} from "./face-geometry.mjs";
 import {photoKey,restoreTimeline} from "./story-plan.mjs";
 import {song,player,bounds,candidates,suggested,timeline,plan,editMarker,resetMarkers,editor,musicUI} from "./studio.js";
-import {detect, clusters, fromBox} from "./recognition.js";
+import {detect, fromBox} from "./recognition.js";
 const canvas = document.querySelector("#screen");
 let ctx = canvas.getContext("2d");
 let pool=[], times=[], camera, cache, cachedCount=0, factor=1;
@@ -37,7 +40,7 @@ async function loadPhotos(selected, regions = [], signal) {
   const decoded = [];
   if (!regions.length) trace.replaceChildren();
   stage("Refining face alignment",0,selected.length);
-  const partial=regions.some(Boolean) && regions.some(r=>!r);
+
   stopPlayback();
   $("film-actions").hidden=true;
   play.disabled = true;
@@ -59,11 +62,11 @@ async function loadPhotos(selected, regions = [], signal) {
       const start=performance.now();
       const entry=photo.region;
       const box=entry?.box ?? entry;
-      const measurementKey=JSON.stringify(['landmarks-416-608-v2',file.cacheKey,box,image.width,image.height]);
+      const measurementKey=JSON.stringify(['landmarks-416-608-v3-identity',file.cacheKey,box,image.width,image.height]);
       const epoch=cacheEpoch(file.cacheGroup);
       const saved=file.cacheGroup?await cacheRead(file.cacheGroup,'faces',measurementKey):undefined;
       let source="Full-image face refinement";
-      if(saved!==undefined){
+      if(saved!==undefined && (!box||saved.length)){
         photo.faces=saved;photo.confirmed=box?saved[0]:undefined;source="Cached local face measurements";
         if(detectorImage!==image)detectorImage.close();
       }else if(box) {
@@ -78,29 +81,24 @@ async function loadPhotos(selected, regions = [], signal) {
         }finally{if(detectorImage!==image)detectorImage.close();}
         source=photo.confirmed?.source ?? "Skipped: no clear face at the saved position";
         photo.faces=photo.confirmed ? [photo.confirmed] : [];
-        if(partial && photo.confirmed && !photo.confirmed.descriptor) {
-          const ref=document.createElement("canvas");
-          ref.width=ref.height=150;
-          ref.getContext("2d").drawImage(image,box[0]*image.width,box[1]*image.height,box[2]*image.width,box[3]*image.height,0,0,150,150);
-          if(!faceapi.nets.faceRecognitionNet.isLoaded) await faceapi.nets.faceRecognitionNet.loadFromUri("./models");
-          photo.confirmed.descriptor=await faceapi.computeFaceDescriptor(ref);
-        }
       } else {
         if(detectorImage!==image)detectorImage.close();
-        photo.faces=await detect(image);
+        photo.faces=[];
+        source="Skipped: the selected person's face position could not be verified on the NAS";
       }
       signal?.throwIfAborted();
       photo.policy=photoPolicies.get(file.storyId)||'auto';
-      if(saved===undefined&&file.cacheGroup)await cacheWrite(file.cacheGroup,'faces',measurementKey,photo.faces,epoch);
+      if((saved===undefined||box&&!saved.length)&&file.cacheGroup)await cacheWrite(file.cacheGroup,'faces',measurementKey,photo.faces,epoch);
       log(file.name+" · "+image.width+"×"+image.height+" · "+source+" · "+photo.faces.length+" face(s) · "+Math.round(performance.now()-start)+" ms");
       stage("Refining face alignment "+decoded.length+"/"+selected.length,decoded.length,selected.length);
       status.textContent += " · " + photo.faces.length + " faces refined locally";
     }
     stage("Matching refined faces to the selected person");
     await new Promise(resolve=>requestAnimationFrame(resolve));
-    const groups = clusters(decoded);
+    await reviewFaces(decoded,signal);
+    const groups = confirmedGroup(decoded);
     status.textContent = "Aligning faces for the preview …";
-    if (!groups.length) throw Error("No usable faces were found in these photos.");
+    if (!groups.length) throw Error("No verified face positions for this person were found. Check the assignments in Synology Photos, then refresh the catalog.");
     if(selected.length>1 && groups[0].photos.length<2)throw Error("Choose at least two photos showing the same person.");
     signal?.throwIfAborted();
     selectGroup(groups[0],decoded,selected.length);
@@ -108,17 +106,6 @@ async function loadPhotos(selected, regions = [], signal) {
     importedPhotos=decoded;
     const choices = document.querySelector("#face-choices");
     choices.replaceChildren();
-    for (const [index, group] of groups.entries()) {
-      if(groups.length===1 || group.photos.length<2)continue;
-      const button = document.createElement("button"); button.type="button"; button.className="face-choice";
-      const preview=document.createElement("canvas"); preview.width=160; preview.height=120;
-      const sample=group.photos[Math.floor(group.photos.length/2)]; const face=group.faces[Math.floor(group.faces.length/2)];
-      const [x,y,w,h]=face.box;
-      preview.getContext("2d").drawImage(sample.image,x*sample.image.width,y*sample.image.height,w*sample.image.width,h*sample.image.height,0,0,160,120);
-      button.append(preview,document.createTextNode(`Person ${index+1} · ${group.photos.length} photos`));
-      button.addEventListener("click",()=>selectGroup(group,decoded,selected.length));
-      preview.style.pointerEvents="none"; choices.append(button);
-    }
     choices.hidden=!choices.childElementCount; return true;
   } catch (error) {
     decoded.filter(p=>!photos.includes(p)).forEach(p=>p.image.close());
@@ -146,27 +133,28 @@ function selectGroup(group,decoded,total) {
     const noseX=((nose[0]-left[0])*dx+(nose[1]-left[1])*dy)/length2;
     photo.morphSafe=photo.alignmentConfidence>=.7 && Math.abs(Math.atan2(dy,dx))<Math.PI/5 &&
       noseX>.15 && noseX<.85;
-    prepare(photo);
   });
+  const scales=faceScaleCorrections(matched);
+  matched.forEach((photo,i)=>{photo.faceScale=scales[i];prepare(photo);});
   play.disabled=false;
   for(const photo of decoded) log(photo.name+" · "+(matched.includes(photo)?"in film":"skipped · no match for the selected person"));
   finishTask('film');
-  importSummary=matched.length+" of "+total+" Photos dieser Person."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
+  importSummary=matched.length+" of "+total+" photos with a verified face position. Unverified photos were skipped."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
 }
 function prepare(p) {
   const [[ax,ay],[bx,by]] = p.points;
   const w=p.image.width, h=p.image.height;
-  // Use the measured eye vector so both eyes coincide across the photo stack.
+  // Anchor position and roll on the eye vector; robust landmark distances refine scale.
   const dx=bx-ax,dy=by-ay;
   const roll=Math.atan2(dy,dx);
   p.vertices=[[0,0],[w,0],[w,h],[0,h],...p.points];
   p.triangles=faceMesh(p.vertices);
   p.world=p.vertices.map(([x,y]) => {
     const args=[x-(ax+bx)/2,y-(ay+by)/2,dx,dy];
-    return [core.align_x(...args),core.align_y(...args)];
+    return [core.align_x(...args)*(p.faceScale||1),core.align_y(...args)*(p.faceScale||1)];
   });
 
-  log(p.name+" · eye-line rotation "+(-roll*180/Math.PI).toFixed(1)+"°");
+  log(p.name+" · eye-line rotation "+(-roll*180/Math.PI).toFixed(1)+"° · multi-point scale "+(p.faceScale||1).toFixed(3));
 
 }
 
@@ -253,18 +241,24 @@ function coversPhoto(top,under){
   });
 }
 function fitCamera(items){
+  if(!items.length)return {zoom:1,x:480,y:270};
   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
   for(const p of items)for(const [x,y] of p.paperCorners){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
   const zoom=Math.min(956/(r-l),536/(b-t));
   return {zoom,x:480-zoom*(l+r)/2,y:270-zoom*(t+b)/2};
 }
-function applyEdit(order,selection,restored){
+function applyEdit(order,selection,restored,qualitySkipped=0){
   stopPlayback();
   $("download").hidden=true;
   if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;$("download").removeAttribute('href');}
   const chronological=(a,b)=>(a.taken||Infinity)-(b.taken||Infinity)||a.name.localeCompare(b.name);
   pool=order.slice().sort(chronological);
   for(const photo of pool)if(photo.file.storyId)photoPolicies.set(photo.file.storyId,photo.policy||'auto');
+  const quality=$('photoQuality').value,scale=Number($('exportScale').value);
+  if(quality!=='allow'){
+    const passed=selection.filter(p=>quality==='source'?meetsVideoResolution(p.file.sourceResolution,scale):Boolean(p.file.sourceResolution));
+    qualitySkipped+=selection.length-passed.length;selection=passed;
+  }
   photos=selection.slice().sort(chronological);
   times=timeline(photos,restored);
   photos=photos.slice(0,plan.ends.length-1);
@@ -291,6 +285,16 @@ function applyEdit(order,selection,restored){
       if(coversPhoto(photos[j],p)){p.coveredAt=j;break;}
     }
   }
+  if(quality==='face'&&photos.length){
+    const rejected=new Set();
+    for(let i=0;i<photos.length;i++){
+      const p=photos[i];let zoom=p.opening.zoom;
+      if($('cameraZoom').checked)for(let j=i;j<photos.length&&j<=p.coveredAt;j++)zoom=Math.max(zoom,photos[j].opening.zoom,photos[j].target.zoom);
+      if(!meetsRenderedResolution(p,zoom,scale))rejected.add(p);
+    }
+    if(rejected.size)return applyEdit(order,selection.filter(p=>!rejected.has(p)),undefined,qualitySkipped+rejected.size);
+  }
+  $('quality-summary').textContent=quality==='allow'?'All original resolutions are allowed. Set a minimum to avoid upscaling low-resolution photos.':(qualitySkipped?qualitySkipped+' photos excluded by the minimum quality setting. ':'Minimum quality is active. Only qualifying photos are included. ')+(quality==='face'?'Faces are checked at the maximum zoom used while their photo is visible. ':'Original dimensions are checked against the selected video resolution. ')+((!photos.length)?'Try a lower minimum or a wider date range.':'');
   if($("inspector").open)inspect();
   resetStack();if($("selection-options").open)editor(pool,photos,applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
@@ -467,9 +471,9 @@ function updateCatalog(rows){
   });
 }
 function reselect(){try{if(pool.length)applyEdit(pool,suggested(pool));}catch(e){status.textContent=e.message;}}
-function review(){if(!libraryUI?.refresh())reselect();}
+function review(){try{if(!libraryUI?.refresh())reselect();}catch(error){showStatus(error.message,{error:true});}}
 $("selection-options").ontoggle=()=>{if($("selection-options").open)editor(pool,photos,applyEdit);};
-for(const id of ["keepMotion","diverse","photo-count","fromDate","toDate","cutStyle","storySeed","storyCount","storyCoverage","storyDiversity","storyBurst","similarPolicy"])$(id).onchange=review;
+for(const id of ["keepMotion","highlightStrategy","highlightDensity","highlightCount","photoQuality","diverse","photo-count","fromDate","toDate","cutStyle","storySeed","storyCount","storyCoverage","storyDiversity","storyBurst","similarPolicy"])$(id).onchange=review;
 for(const id of ["filmSeconds","zoomSeconds"]){
   $(id).onchange=()=>{
     if(!$(id).reportValidity()){$(id).value="";}
@@ -506,13 +510,15 @@ $("mode").onchange=()=>{const mode=$("mode").value;
   $("diverse").parentElement.hidden=mode!=="spread";
   $("count-label").textContent=mode==="recent"?"Latest photos":mode==="manual"?"All photos in date range":"Number of photos";
   for(const radio of document.querySelectorAll('[name="photoPolicy"]'))radio.checked=radio.value===mode;
+  $('highlight-count-field').hidden=mode!=='auto';
   review();};
+for(const id of ['exportScale','photoQuality'])$(id).onchange=()=>{if(pool.length)applyEdit(pool,suggested(pool));review();};
 for(const radio of document.querySelectorAll('[name="photoPolicy"]'))radio.onchange=()=>{$("mode").value=radio.value;$("mode").dispatchEvent(new Event('change'));};
 async function getDetail(p,attempted,signal){
   if(attempted.has(p))return;
   attempted.add(p);
   const eyeDistance=Math.hypot(p.points[1][0]-p.points[0][0],p.points[1][1]-p.points[0][1]);
-  const ratio=($("sharpStack").checked?p.stackZoom:p.view.zoom)*factor/eyeDistance;
+  const ratio=($("sharpStack").checked?p.stackZoom:p.view.zoom)*factor*(p.faceScale||1)/eyeDistance;
   if(ratio<=1)return;
   const width=Math.max(1,Math.ceil(p.image.width*ratio)),height=Math.max(1,Math.ceil(p.image.height*ratio));
   const sources=p.file.exportSources ? p.file.exportSources(width,height) : [async()=>p.file];
@@ -611,3 +617,18 @@ if(core && location.port==="8766"){
 }
 
 if(!core || location.port!=="8766")finishStartup();
+
+let reviewingFace=false;
+window.addEventListener('gaudo:reviewface',async event=>{
+  if(reviewingFace)return;
+  const photo=importedPhotos.find(row=>row.file.storyId===event.detail.storyId);if(!photo)return;
+  reviewingFace=true;stopPlayback();
+  try{
+    await reviewFaces([photo],undefined,{force:true});
+    const group=confirmedGroup(importedPhotos)[0];
+    if(group)selectGroup(group,importedPhotos,importedPhotos.length);
+  }catch(error){showStatus(error.message,{error:true});}
+  finally{reviewingFace=false;}
+});
+
+window.addEventListener('gaudo:projectchange',()=>{stopPlayback();if(document.getElementById('project-mode').value==='movie'&&photos.length)applyEdit(pool,photos);});

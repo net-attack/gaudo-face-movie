@@ -1,4 +1,4 @@
-import {getCatalog,saveCatalog,cachedValue,cacheEpoch} from './library-cache.mjs';
+import {getCatalog,saveCatalog,markCatalogChecked,cachedValue,cacheEpoch} from './library-cache.mjs';
 // Metadata and image preparation are separate. Range/music changes reuse this metadata snapshot.
 export class PersonLibrary {
   constructor({group,expected,request,progress=()=>{},refreshAfter=15*60*1000}){
@@ -10,11 +10,12 @@ export class PersonLibrary {
     if(this.rows&&!refresh)return this.rows;
     if(this.task)return this.task;
     const saved=await getCatalog(this.group);
-    const valid=saved?.complete&&(!Number.isFinite(this.expected)||saved.expected===this.expected);
+    const valid=saved?.complete;
+    const countChanged=Number.isFinite(this.expected)&&saved?.expected!==this.expected;
     if(valid&&!refresh){
       this.rows=saved.items;
       this.progress({cached:true,loaded:this.rows.length,total:this.rows.length});
-      if(Date.now()-saved.updatedAt>this.refreshAfter)this.fetchCatalog().catch(error=>{if(error.name!=='AbortError')this.progress({cached:true,offline:true,loaded:this.rows.length,total:this.rows.length});});
+      if(countChanged||Date.now()-saved.updatedAt>this.refreshAfter)this.fetchCatalog({quickCheck:!countChanged}).catch(error=>{if(error.name!=='AbortError')this.progress({cached:true,offline:true,loaded:this.rows.length,total:this.rows.length});});
       return this.rows;
     }
     try{return await this.fetchCatalog();}
@@ -23,18 +24,26 @@ export class PersonLibrary {
       this.rows=saved.items;this.progress({cached:true,offline:true,loaded:this.rows.length,total:this.rows.length});return this.rows;
     }
   }
-  async fetchCatalog(){
+  async fetchCatalog({quickCheck=false}={}){
     if(this.task)return this.task;
     const epoch=cacheEpoch(this.group),signal=this.controller.signal;
     this.task=(async()=>{
+      if(quickCheck)this.progress({phase:'check',loaded:0,total:100});
       const rows=[],seen=new Set();
       for(let offset=0;;){
         signal.throwIfAborted();
-        const result=await this.request({kind:'items',offset,limit:100,descending:true,indexed:offset===0,expected:this.expected},false,signal);
+        const result=await this.request({kind:'items',offset,limit:100,descending:true,indexed:offset===0&&!quickCheck,expected:this.expected},false,signal);
         if(!Array.isArray(result.list))throw Error('Synology returned an invalid photo catalog.');
+        if(quickCheck&&offset===0&&this.rows){
+          const same=(a,b)=>a&&b&&a.id===b.id&&a.time===b.time&&JSON.stringify(a.additional)===JSON.stringify(b.additional);
+          if(result.list.length===Math.min(100,this.rows.length)&&result.list.every((row,i)=>same(row,this.rows[i]))){
+            await markCatalogChecked(this.group,epoch);
+            this.progress({cached:true,complete:true,checked:true,loaded:this.rows.length,total:this.rows.length});return this.rows;
+          }
+        }
         const before=seen.size;
         for(const row of result.list)if(!seen.has(row.id)){seen.add(row.id);rows.push({...row,taken:Number(row.time)*1000});}
-        this.progress({cached:false,loaded:rows.length,total:this.expected||rows.length});
+        this.progress({cached:false,updating:Boolean(this.rows),loaded:rows.length,total:this.expected||rows.length});
         if(result.indexed||result.list.length<100)break;
         if(seen.size===before)throw Error('The Synology catalog changed while loading. Please try again.');
         offset+=result.list.length;

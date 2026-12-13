@@ -4,6 +4,8 @@
 
 Turn your Synology Photos people library into a face movie. Gaudo brings photos of one person together, refines their facial landmarks locally and aligns each new image with the previous one. Add music, see every cut on a shared photo/audio timeline and export an MP4 on your own computer.
 
+Face Mosaic also rebuilds a chosen portrait entirely from the same person’s photos, with grid/collage layouts and size-limited HEIC or JPEG export.
+
 Inspired by Picasa’s Face Movies, with the same wordplay: Picasso → Picasa, Gaudí → Gaudo.
 
 ## Download and run
@@ -12,12 +14,13 @@ Get a portable build from [GitHub Releases](https://github.com/net-attack/gaudo-
 
 - **Windows 10/11, x64:** Extract the entire `gaudo-windows-x64-portable.zip` and run `gaudo.exe`.
 - **Linux, x86_64:** Extract `gaudo-linux-x86_64-portable.tar.gz` and run `./gaudo`. Requires glibc 2.35 or later, such as Ubuntu 22.04+ or Debian 12+.
+- **macOS 15+, Apple Silicon (experimental alpha):** Extract `gaudo-macos-arm64-portable.tar.gz`, open Terminal in the extracted folder and run `./gaudo`. The Mac build has no automated runtime tests and is not signed with an Apple Developer certificate or notarized.
 
 Keep the `runtime` folder beside the executable and the console window open while working. Gaudo opens its studio in your default browser. FFmpeg, face recognition models and CPU music analysis are included; no separate Rust, Python or FFmpeg installation is needed. A modern browser is required. Closing the console stops the local service.
 
 From **v0.0.1-alpha.5**, Gaudo checks GitHub for newer releases in the background when it starts. Open **Connection → About & updates** to check manually. A new-version notice links to the matching portable download and release notes. Updates are never installed automatically: download the archive, close Gaudo and replace the portable application folder. Your saved connection and browser cache remain on this device. Earlier versions need this first upgrade to be downloaded manually.
 
-A single fixed activity banner at the bottom shows the current operation, counts and percentage across all four workflow steps. Foreground work takes priority over background indexing; export cancellation is available in the same banner.
+A fixed activity banner at the bottom stacks concurrent operations with their own counts and progress. Foreground work appears first, while background indexing, photo detail loading and music analysis remain visible. Export cancellation is available in the same banner.
 
 ## Make your first film
 
@@ -32,7 +35,7 @@ The preview has a **fullscreen** button, with play/pause and an exit control. Pr
 
 The photo gallery scrolls vertically, groups related photos chronologically and provides thumbnail sizing and selected/excluded filters. Include or exclude a photo directly; **Restore suggested selection** returns to the automatic proposal.
 
-Local photo uploads are intentionally not supported. Synology Photos supplies the person identity; local face detection refines the alignment of those imported photos. It is not a separate face-library management workflow.
+Local source-photo uploads are intentionally not supported; only a mosaic target portrait may be uploaded. Synology Photos supplies the person identity; local face detection refines the alignment of those imported photos. It is not a separate face-library management workflow.
 
 ## A library that gets faster as you use it
 
@@ -41,10 +44,10 @@ Gaudo separates the NAS catalog, cached photo assets and the film plan:
 - Metadata is indexed once per person, account, NAS and photo space. Date changes filter that snapshot locally.
 - Previews, scene features and refined face measurements are cached on the device. Preparing the same person again reuses them.
 - Adding music recalculates the selection and cut timing. It does not reload the NAS catalog. Additional previews are fetched only if the new selection needs photos that have not been prepared yet.
-- Large automatic selections compare up to 600 evenly distributed thumbnail samples, including short neighboring sequences, before loading a face-refinement shortlist. **All photos** and **Reduce similar photos** consider the selected date range without that automatic sampling shortcut and can take longer on a cold cache.
+- The default highlight count adapts to collection size, capture days and month coverage, with Compact, Balanced and Detailed choices. A custom photo count is also available in Choose photos. Large automatic selections compare at least 600 evenly distributed thumbnail samples, increasing that budget for larger requested counts, before loading a face-refinement shortlist. Without music or an explicit duration, film length grows with the selected photos. **All photos** and **Reduce similar photos** consider the selected date range without that automatic sampling shortcut and can take longer on a cold cache.
 - **Reduce similar photos** chooses a representative of a static scene while retaining changing moments in short action sequences. Similar portraits from different days remain separate moments. This is a visual heuristic, not a guarantee of recognizing every event.
 
-Open **Connection → Local library cache** to see estimated usage, set a preview storage target, clear one person or clear the whole library cache. Cached photos live in IndexedDB in the browser profile that opens Gaudo. Clearing browser site data also clears that cache. Cached metadata is reused when the person’s photo count matches; older snapshots are refreshed in the background after 15 minutes. NAS originals are never changed. The in-memory film is not a persistent project and must be prepared again after reopening the app.
+Open **Connection → Local library cache** to see estimated usage, set a preview storage target, clear one person or clear the whole library cache. Cached photos live in IndexedDB in the browser profile that opens Gaudo. Clearing browser site data also clears that cache. Complete cached catalogs open immediately, including when the reported photo count has changed. After 15 minutes, Gaudo checks the newest 100 entries in the background; unchanged catalogs need no full reload. Changed counts or recent entries trigger a background rebuild. Use **Refresh catalog from NAS** for a full reconciliation, including edits to older photos. Cache reads preserve the original catalog order. NAS originals are never changed. The in-memory film is not a persistent project and must be prepared again after reopening the app.
 
 ## Connection and authentication
 
@@ -112,3 +115,33 @@ node tests/studio-ui.cjs --server server/target/debug/gaudo
 The browser test requires Playwright and its Chromium browser; `--playwright` and `--browser` can point to existing installations. Authentication tests use an isolated profile and a fake DSM. UI tests use synthetic photos and fixture recognition results; they do not measure detector accuracy or prove connectivity to every live QuickConnect setup. See [the workflow and cache design](docs/WORKFLOW.md) for state boundaries and invalidation rules.
 
 Face recognition uses the bundled face-api.js 0.22.2 models; see [its license](models/LICENSE). Portable packages include third-party notices and SHA-256 checksums.
+
+Face alignment uses eye position and rotation plus robust distances between eye corners, nose, mouth and jaw landmarks. Stable features carry more weight; expression-sensitive features carry less. Scale corrections are limited to 15%. Camera zoom is optional and disabled by default to keep face size steady. Ear landmarks are not provided by the current detector.
+
+The review dialog starts with a quick scan. If a face is missing, **Scan photo thoroughly** runs a stronger SSD detector and scans a detailed copy in overlapping tiles. These scan results and manual choices are cached locally. It uses the WebGL backend when available and falls back to CPU. Detected frames can be selected and confirmed for the local film; NAS assignments are never changed.
+
+Face refinement tries the fast detector first and falls back to the stronger detector with full-image context when needed. A fallback match must still overlap the selected NAS face box unambiguously and pass landmark geometry checks. Successful measurements are cached; previously failed measurements are retried with the improved detector.
+
+Choose photos also offers a minimum-quality setting tied to Full HD / 4K. You can require original dimensions at least as large as the video, or reject photos that would require face upscaling at the maximum zoom while visible. The latter uses original dimensions and measured eye spacing, so small faces inside large originals are also checked. Missing resolution metadata is excluded when a minimum is required. Quality filters, similar-scene reduction, face refinement and explicit music/duration constraints can reduce the requested count. **All photos, in order** removes the highlight budget.
+
+The automatic recommendation is a metadata-based estimate with diminishing returns as photo and capture-day counts grow, plus month coverage. It is not a recognition or quality score; visual duplicate reduction and quality filtering determine the final eligible selection.
+
+In face review, **Automatically scan thoroughly when refinement fails** retries a clicked face with the detailed detector and remembers the checkbox setting locally. Scanning tries browser-compatible NAS previews and falls back to the cached photo when a source cannot be decoded. Errors distinguish image decoding, model loading and computation; a failed scan is never reported as complete.
+
+
+### Face Mosaic
+
+Choose **Face Mosaic** in the project selector. Connect the same Synology Photos library, choose a person and date range, then prepare the mosaic sources. No local face landmark marking is needed for this mode. Exclude individual source photos or choose one as the target portrait.
+
+Use a uniform photo grid or a collage with mixed tile sizes and optional gaps. Photo colors and spatial details are matched to the target. **Use every selected source photo** places each source at least once; this can trade target similarity for broader photo coverage. The target portrait is excluded from the tiles by default, and its pixels are never overlaid on the result.
+
+Preview matching uses cached photo features. The target is analyzed from its NAS original, and every source used for export is downloaded as an original and resized only to its tile dimensions. HEIC is the default output, with JPEG also available. The file-size limit defaults to **30 MB** and is configurable from 1 to 500 MB. Encoding adjusts compression without silently reducing the requested canvas dimensions. If the limit cannot be met at supported quality, Gaudo asks for a larger limit or smaller canvas. Canvases are limited to 80 megapixels to bound memory use. HEIC viewing depends on the viewer installed on your device.
+
+The portable imaging helper includes Pillow and pillow-heif/libheif. Neither Python nor a system HEIC codec needs to be installed separately. HEIC, TIFF, JPEG, PNG and WebP originals can also be decoded locally for face review. Manual alignment and thorough face scans use original NAS pixels, never a silent thumbnail fallback. Coordinates are mapped back to the lightweight video preview; original image data is not persisted in the browser catalog.
+
+
+Mosaic target selection uses a lazy-loaded photo tile picker with filename/date search, date filters, and sorting by date, natural filename or original resolution. A local image can be uploaded **only as the target portrait**; it never becomes a NAS source photo. Source photo imports remain Synology-only. Mosaic feature analysis is reused from the per-photo browser cache, with separate cached/new counts in the activity display.
+
+In mosaic fullscreen, use the mouse wheel, pinch gesture, +/− buttons, or keyboard +/− to zoom, drag to pan, and Fit or 0 to reset. Higher-resolution photos are loaded only for the visible area, progressing to NAS originals when needed. Image requests pause briefly during active navigation, and off-screen requests are canceled where possible. Parallel operations stay visible as individual progress rows in the shared activity footer.
+
+Camera RAW photos (including RAF, NEF, CR2/CR3, ARW and DNG) are excluded from video, mosaic sources and target selection before preview/original requests. RAW targets cannot be uploaded. The NAS proxy also rejects declared RAW attachments before downloading their body. Cached RAW metadata can remain in the catalog but is never used as a project image.

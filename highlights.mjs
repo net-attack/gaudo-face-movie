@@ -143,3 +143,16 @@ export function reduceSimilar(input,{motion=true}={}){
   }
   return rows.filter(row=>chosen.has(row));
 }
+
+// A growing collection and a wider timeline deserve more highlights, with diminishing returns.
+export function highlightRecommendation(rows,density='balanced'){
+ const days=new Set(),periods=new Set();
+ for(const row of rows){
+  if(!Number.isFinite(row?.taken))continue;
+  const date=new Date(row.taken);if(!Number.isFinite(date.getTime()))continue;
+  const day=date.toISOString().slice(0,10);days.add(day);periods.add(day.slice(0,7));
+ }
+ const weight={compact:.6,balanced:1,detailed:1.6}[density]??1;
+ const count=rows.length<2?rows.length:Math.min(rows.length,Math.max(2,Math.ceil(weight*(2*Math.sqrt(rows.length)+3*Math.sqrt(days.size)+periods.size))));
+ return {count,total:rows.length,days:days.size,months:periods.size};
+}

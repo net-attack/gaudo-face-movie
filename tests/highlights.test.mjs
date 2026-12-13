@@ -53,3 +53,17 @@ test('Similar portraits from different days remain separate moments',async()=>{
  const rows=[shot(1,20,20,20),shot(86400001,20,20,20)];
  assert.deepEqual(reduceSimilar(rows),rows);
 });
+
+test('Automatic highlight budget grows with collection size and timeline coverage',async()=>{
+ const {highlightRecommendation}=await import('../highlights.mjs');
+ const burst=Array.from({length:1600},(_,i)=>({taken:Date.UTC(2020,0,1)+i*1000}));
+ const years=burst.map((_,i)=>({taken:Date.UTC(2000+Math.floor(i/80),i%12,1+i%27)}));
+ assert.ok(highlightRecommendation(years).count>highlightRecommendation(burst).count);
+ assert.ok(highlightRecommendation(years,'detailed').count>highlightRecommendation(years).count);
+ assert.ok(highlightRecommendation(years,'compact').count<highlightRecommendation(years).count);
+ assert.ok(highlightRecommendation(years).count>57);
+ assert.ok(highlightRecommendation([...years,...years]).count>highlightRecommendation(years).count);
+ assert.equal(highlightRecommendation([]).count,0);
+ assert.equal(highlightRecommendation([{taken:NaN}]).count,1);
+ assert.ok(highlightRecommendation(Array.from({length:100})).count<=100);
+});

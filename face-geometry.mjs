@@ -52,3 +52,32 @@ export function overlapFitness(a,b){
   }
   return {residuals,error:weight?sum/weight:null};
 }
+
+// Estimate a shared face size from robust landmark distances across this person's photos.
+// Eye centers still anchor position and roll. Mouth/jaw get little influence on scale.
+export function faceScaleCorrections(photos){
+  const groups=[['eyeCorners',1],['noseBridge',.9],['noseTip',.65],['mouthCorners',.15],['jaw',.06]];
+  const samples=photos.map(photo=>{
+    const frame=eyeFrame(photo.points),points=[];
+    for(const [name,weight] of groups){
+      const values=photo.features?.[name]||[];
+      values.forEach((point,i)=>{if(point?.length===2&&point.every(Number.isFinite))points.push({key:name+':'+i,p:frame(point),weight:weight/values.length});});
+    }
+    const distances=new Map();
+    points.forEach((a,i)=>points.slice(i+1).forEach(b=>{
+      const length=Math.hypot(a.p[0]-b.p[0],a.p[1]-b.p[1]);
+      if(length>.2)distances.set(a.key+'/'+b.key,{length,weight:a.weight*b.weight});
+    }));return distances;
+  });
+  const references=new Map();
+  for(const sample of samples)for(const [key,value] of sample){if(!references.has(key))references.set(key,[]);references.get(key).push(value.length);}
+  const median=values=>{const sorted=values.slice().sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;};
+  const target=new Map([...references].filter(([,values])=>values.length>=Math.max(3,Math.ceil(photos.length/2))).map(([key,values])=>[key,median(values)]));
+  return samples.map(sample=>{
+    const ratios=[...sample].filter(([key])=>target.has(key)).map(([key,value])=>({value:Math.log(target.get(key)/value.length),weight:value.weight})).sort((a,b)=>a.value-b.value);
+    if(ratios.length<6)return 1;
+    const half=ratios.reduce((sum,row)=>sum+row.weight,0)/2;let sum=0;
+    for(const row of ratios){sum+=row.weight;if(sum>=half)return Math.max(.85,Math.min(1.15,Math.exp(row.value)));}
+    return 1;
+  });
+}

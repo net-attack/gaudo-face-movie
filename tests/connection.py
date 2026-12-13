@@ -22,6 +22,15 @@ state = {'expired': False, 'logins': 0, 'teams': []}
 class DSM(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
+    def do_GET(self):
+        assert self.headers.get('Cookie') == 'id='+TOKEN
+        self.send_response(200)
+        self.send_header('Content-Type','application/force-download')
+        self.send_header('Content-Disposition','attachment; filename="DSCF4716.RAF"')
+        self.send_header('Content-Length','87452160')
+        self.end_headers()
+        # No body is sent: the proxy must reject the RAW attachment from its headers.
+
     def do_POST(self):
         params = urllib.parse.parse_qs(self.rfile.read(int(self.headers['content-length'])).decode())
         api, method = params.get('api', [''])[0], params.get('method', [''])[0]
@@ -33,6 +42,10 @@ class DSM(BaseHTTPRequestHandler):
             result = {'success': False, 'error': {'code': 119}}
         elif params.get('_sid') != [TOKEN]:
             result = {'success': False, 'error': {'code': 106}}
+        elif method == 'list_face':
+            assert api == 'SYNO.FotoTeam.Browse.Item' and params['id_item'] == ['42']
+            assert params['version'] == ['7']
+            result = {'success': True, 'data': {'list': [{'person_id': 7, 'face_id': 3}]}}
         else:
             state['teams'].append(api.startswith('SYNO.FotoTeam'))
             result = {'success': True, 'data': {'list': [{'id': 42, 'name': 'Testperson', 'item_count': 4}]}}
@@ -96,6 +109,13 @@ with tempfile.TemporaryDirectory(prefix='gaudo-connection-test-') as folder:
             assert stat.S_IMODE(Path(folder).stat().st_mode) == 0o700
         # No browser token, address or space is required for subsequent API calls.
         assert call('/api/synology', {'operation': {'kind': 'people', 'offset': 0}})['list'][0]['id'] == 42
+        assert call('/api/synology', {'operation': {'kind': 'faces', 'id': 42}})['list'][0]['person_id'] == 7
+        try:
+            call('/api/synology', {'operation': {'kind': 'original', 'id': 42}})
+            raise AssertionError('RAW original was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 415, 'RAW download was not stopped before reading its body'
+
         stop()
         assert start()['connected']
         assert state['logins'] == 1, 'Restart required a new password login'

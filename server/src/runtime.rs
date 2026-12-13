@@ -51,7 +51,9 @@ pub fn open_studio() {
     let url = "http://127.0.0.1:8766";
     #[cfg(windows)]
     let result = command("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let result = command("open").arg(url).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     let result = command("xdg-open").arg(url).spawn();
     if let Err(error) = result { eprintln!("Open {url} in your browser ({error})."); }
 }

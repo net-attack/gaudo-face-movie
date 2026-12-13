@@ -4,6 +4,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import platform as host_platform
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 windows = sys.platform == 'win32'
 ext = '.exe' if windows else ''
-platform = 'windows-x64' if windows else 'linux-x86_64'
+platform = {
+    ('win32', 'amd64'): 'windows-x64',
+    ('linux', 'x86_64'): 'linux-x86_64',
+    ('darwin', 'arm64'): 'macos-arm64',
+}.get((sys.platform, host_platform.machine().lower()))
+if platform is None:
+    raise SystemExit(f'Unsupported platform: {sys.platform}/{host_platform.machine()}')
 output = ROOT/'dist'
 stage = output/f'gaudo-{platform}'
 if stage.exists():
@@ -28,7 +35,9 @@ if windows:
     imports = [entry.dll.decode().lower() for entry in binary.DIRECTORY_ENTRY_IMPORT]
     assert not any(dll.startswith(('vcruntime', 'msvcp')) for dll in imports), imports
     binary.close()
-shutil.copytree(ROOT/'dist/gaudo-analyzer', stage/'runtime')
+# PyInstaller's macOS bundles contain framework/library symlinks.
+shutil.copytree(ROOT/'dist/gaudo-analyzer', stage/'runtime', symlinks=not windows)
+shutil.copytree(ROOT/'dist/gaudo-imaging', stage/'runtime/imaging', symlinks=not windows)
 import imageio_ffmpeg
 ffmpeg = stage/f'runtime/ffmpeg{ext}'
 shutil.copy2(imageio_ffmpeg.get_ffmpeg_exe(), ffmpeg)

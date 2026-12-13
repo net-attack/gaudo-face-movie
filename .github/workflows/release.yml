@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional release tag to create after all tests pass'
+        description: 'Optional release tag to publish after builds (macOS alpha is untested)'
         type: string
         default: ''
 permissions:
@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022]
+        # Standard runners: free for this public repository, including Apple Silicon.
+        os: [ubuntu-22.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +30,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/*.test.mjs
+        if: runner.os != 'macOS'
         shell: bash
       - run: cargo build --locked --release --target wasm32-unknown-unknown
       - if: runner.os != 'Windows'
@@ -37,7 +39,7 @@ jobs:
         run: cargo build --locked --release --manifest-path server/Cargo.toml --target x86_64-pc-windows-msvc
         env:
           RUSTFLAGS: '-C target-feature=+crt-static'
-      - if: runner.os != 'Windows'
+      - if: runner.os == 'Linux'
         run: cargo test --locked --release --manifest-path server/Cargo.toml
       - if: runner.os == 'Windows'
         run: cargo test --locked --release --manifest-path server/Cargo.toml --target x86_64-pc-windows-msvc
@@ -49,10 +51,12 @@ jobs:
           python -c "import os,pathlib; bindir=pathlib.Path('.venv-build').resolve()/('Scripts' if os.name=='nt' else 'bin'); pathlib.Path(os.environ['GITHUB_PATH']).open('a', encoding='utf-8').write(str(bindir)+'\n')"
       - run: python -m pip install -r packaging/requirements.txt
       - name: Test native connection persistence
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then binary=server/target/x86_64-pc-windows-msvc/release/gaudo.exe; else binary=server/target/release/gaudo; fi
           python tests/connection.py "$binary"
+          python tests/mosaic_export.py "$binary"
       - name: Install browser test tools
         if: runner.os == 'Linux'
         run: |
@@ -68,8 +72,10 @@ jobs:
           name: studio-previews
           path: artifacts/ui
       - run: python -m PyInstaller --noconfirm packaging/analyzer.spec
+      - run: python -m PyInstaller --noconfirm packaging/imaging.spec
       - run: python packaging/build.py
       - run: python packaging/smoke.py
+        if: runner.os != 'macOS'
       - uses: actions/upload-artifact@v4
         with:
           name: gaudo-${{ runner.os }}

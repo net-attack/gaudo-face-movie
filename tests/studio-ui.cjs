@@ -40,16 +40,19 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.route('**/api/synopticon/faces',route=>answer(route,{}));
   await page.route('**/recognition.js',route=>route.fulfill({contentType:'text/javascript',body:`
    export async function detect(){return [];}
-   export async function fromBox(image,box){globalThis.__refinements=(globalThis.__refinements||0)+1;return {box,points:[[image.width*.4,image.height*.3],[image.width*.6,image.height*.3],[image.width*.5,image.height*.43],[image.width*.5,image.height*.56]],confidence:.95,source:'Synthetic test fixture',descriptor:[0,0]};}
+   export async function scanFaces(photo,{progress}){if(globalThis.__scanFails){const e=Error('Fixture model failure');e.scanStage='model';throw e;}globalThis.__detailedScans=(globalThis.__detailedScans||0)+1;progress('Scanning faces locally · CPU · 1 / 1');return {backend:'CPU',faces:[{box:[.2,.1,.6,.8],points:[[256,144],[384,144],[320,206],[320,269]],confidence:.95}]};}
+   export async function fromBox(image,box){if(globalThis.__refinementFails)return null;globalThis.__refinements=(globalThis.__refinements||0)+1;return {box,points:[[image.width*.4,image.height*.3],[image.width*.6,image.height*.3],[image.width*.5,image.height*.43],[image.width*.5,image.height*.56]],confidence:.95,source:'Synthetic test fixture',descriptor:[0,0]};}
    export function targetRegion(){return [.2,.1,.6,.8];}
    export function clusters(rows){return [{photos:rows,faces:rows.map(row=>row.confirmed)}];}
   `}));
-  const items=Array.from({length:6},(_,i)=>({id:i+1,filename:'Erinnerung '+(2019+i)+'.png',time:1546300800+i*31536000,additional:{thumbnail:{unit_id:i+1,cache_key:'test',m:'ready',sm:'ready',xl:'ready'}}}));
+  const items=Array.from({length:6},(_,i)=>({id:i+1,filename:'Erinnerung '+(2019+i)+'.png',time:1546300800+i*31536000,additional:{resolution:i===0?{width:640,height:480}:{width:4000,height:3000},thumbnail:{unit_id:i+1,cache_key:'test',m:'ready',sm:'ready',xl:'ready'}}}));
+  items.push({id:999,filename:'DSCF4716.RAF',time:1735689600,additional:{resolution:{width:6000,height:4000},thumbnail:{unit_id:999,cache_key:'raw',m:'ready',sm:'ready',xl:'ready'}}});
   await page.route('**/api/synology',async route=>{
    const request=route.request().postDataJSON();requests.push(request);const op=request.operation;
    if(op.kind==='login'){connected=true;metadata.team=request.team;return answer(route,metadata);}
    if(op.kind==='logout'){connected=false;return answer(route,{connected:false});}
    if(expired){connected=false;return answer(route,'Deine Synology-Sitzung ist abgelaufen. Bitte melde dich erneut an.',401);}
+   if(op.kind==='faces')return answer(route,{list:[{person_id:8,face_bounding_box:{top_left:{x:0,y:0},bottom_right:{x:.1,y:.1}}},{person_id:7,face_bounding_box:{top_left:{x:.2,y:.1},bottom_right:{x:.8,y:.9}}}]});
    if(op.kind==='people')return answer(route,{list:[{id:7,name:'Mara',item_count:6}]});
    if(op.kind==='items')return answer(route,op.count_only?{count:6}:{list:items.slice(op.offset,op.offset+op.limit)});
    if(op.kind==='image'||op.kind==='original')return route.fulfill({contentType:'image/png',body:Buffer.from(pngs[(op.id-1)%6],'base64')});
@@ -57,8 +60,37 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   });
   await page.route('**/api/export/beats',route=>answer(route,{duration:12,bpm:120,beats:Array.from({length:24},(_,i)=>i*.5),downbeats:[0,2,4,6,8,10],onsets:[],sections:[],envelope:Array.from({length:120},(_,i)=>[.3+.6*Math.abs(Math.sin(i*.7)),.5,0,.4]),backend:'librosa'}));
   await page.goto('http://127.0.0.1:8766');await page.locator('#startup').waitFor({state:'hidden'});await page.locator('#synology:not([hidden])').waitFor();
-  assert.equal(await page.locator('#files,input[accept="image/*"]').count(),0,'Local upload must not exist');
+  assert.equal(await page.locator('#files').count(),0,'Local source uploads must not exist');
+  assert.equal(await page.locator('#mosaic-target-upload').count(),1,'Uploads are restricted to the mosaic target');
   assert.equal(await page.locator('#connection').isVisible(),true);
+  await page.evaluate(async()=>{
+    const studio=await import('/studio.js');
+    const rows=Array.from({length:120},(_,i)=>{let seed=i+1;const pixels=new Uint8ClampedArray(16*12*4);for(let n=0;n<pixels.length;n++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;pixels[n]=seed>>>24;}return {taken:1000000000+i*86400000,feature:{quality:.5,pixels}};});
+    const strategy=document.getElementById('highlightStrategy');strategy.value='custom';
+    const selected=studio.autoPick(rows);strategy.value='auto';
+    if(selected.length!==120)throw Error('Explicit highlight count still truncates photos');
+    const seconds=studio.timeline(selected).at(-1);
+    if(seconds<=32)throw Error('Automatic film duration still has the old 32-second cap');
+  });
+
+  await page.evaluate(async()=>{
+    const {registerGroup,saveCatalog,clearCache}=await import('/library-cache.mjs');
+    const {PersonLibrary}=await import('/library-session.mjs');
+    const group='cache-regression-test',rows=Array.from({length:251},(_,id)=>({id,time:1000-id}));
+    await registerGroup(group,'Cache regression',{});await saveCatalog(group,rows.slice(0,250),{expected:250});
+    const offsets=[],library=new PersonLibrary({group,expected:250,refreshAfter:-1,request:async op=>{offsets.push(op.offset);await new Promise(r=>setTimeout(r,5));return {list:rows.slice(op.offset,op.offset+100)};}});
+    if((await library.catalog()).length!==250)throw Error('Stale cache was not returned immediately');
+    await library.task;
+    if(JSON.stringify(offsets)!=='[0]')throw Error('Unchanged catalog downloaded more than the first page');
+    offsets.length=0;
+    const changed=new PersonLibrary({group,expected:251,request:async op=>{offsets.push(op.offset);await new Promise(r=>setTimeout(r,5));return {list:rows.slice(op.offset,op.offset+100)};}});
+    if((await changed.catalog()).length!==250)throw Error('Changed count blocked the cached catalog');
+    await changed.task;
+    if(changed.rows.length!==251)throw Error('Background update missed new catalog items');
+    await clearCache(group);
+  });
+  assert.equal(await page.locator('#empty .empty-mascot').evaluate(el=>getComputedStyle(el).borderRadius),'0px');
+
   await page.evaluate(async()=>{
     const activity=await import('/activity.js');
     activity.reportTask('test-catalog','Building local catalog · 1,300 / 7,323 photos',1300,7323,{priority:20});
@@ -66,7 +98,15 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   assert.equal(await page.locator('progress:visible').count(),1);
   assert.equal(await page.locator('#phase').innerText(),'Building local catalog · 1,300 / 7,323 photos');
   assert.equal(await page.locator('#progress').getAttribute('max'),'7323');
-  await page.locator('[data-step="edit"]').click();
+  assert.equal(await page.locator('.activity-mascot').evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.equal(await page.locator('.activity-mascot').evaluate(el=>getComputedStyle(el).animationName),'gaudo-run');
+  const firstFrame=await page.locator('.activity-mascot').evaluate(el=>getComputedStyle(el).backgroundPosition);
+  await page.waitForTimeout(180);
+  assert.notEqual(await page.locator('.activity-mascot').evaluate(el=>getComputedStyle(el).backgroundPosition),firstFrame);
+  await page.emulateMedia({reducedMotion:'reduce'});
+
+  await page.locator('button[data-step="edit"]').click();
   await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
   const footer=await page.locator('#activity-banner').boundingBox();
   assert.ok(footer.y+footer.height<=1101&&footer.y>=0,'Activity banner must stay in the viewport');
@@ -76,13 +116,20 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     activity.reportTask('test-catalog','Building local catalog · 1,400 / 7,323 photos',1400,7323,{priority:20});
   });
   assert.equal(await page.locator('#phase').innerText(),'Saving your film');
+  assert.equal(await page.locator('progress:visible').count(),2);
+  assert.match(await page.locator('#activity-stack').innerText(),/1,400/);
+  await page.evaluate(async()=>{const activity=await import('/activity.js');activity.reportTask('test-mp3','Analyzing song.mp3',1,5,{priority:90});});
+  assert.equal(await page.locator('progress:visible').count(),3);
+  assert.equal(await page.locator('#activity-count').innerText(),'3 active tasks');
+  await page.evaluate(async()=>{(await import('/activity.js')).finishTask('test-mp3');});
+
   await page.evaluate(async()=>{(await import('/activity.js')).finishTask('test-export');});
   assert.match(await page.locator('#phase').innerText(),/1,400 \/ 7,323/);
   await page.evaluate(async()=>{(await import('/activity.js')).finishTask('test-catalog');});
-  await page.locator('[data-step="connection"]').click();
+  await page.locator('button[data-step="connection"]').click();
 
   fs.mkdirSync(values.output,{recursive:true});await page.screenshot({path:path.join(values.output,'connection-desktop.png'),fullPage:true});
-  await page.locator('[data-step="photos"]').click();assert.equal(await page.locator('#nas-connect-prompt').isVisible(),true);
+  await page.locator('button[data-step="photos"]').click();assert.equal(await page.locator('#nas-connect-prompt').isVisible(),true);
   await page.locator('#start-import').click();
   await page.locator('[name="nas"]').fill('demo-quickconnect');await page.locator('[name="account"]').fill('demo-user');await page.locator('[name="password"]').fill('demo-password');await page.locator('[name="space"]').selectOption('team');
   await page.locator('#connect-button').click();await page.locator('#session:not([hidden])').waitFor();
@@ -95,6 +142,75 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   assert.match(await nasLink.getAttribute('href'),/^https:\/\/demo-nas.example\/\?launchApp=SYNO.Foto.AppInstance#\/shared_space\/timeline\/item\/1$/);
   assert.equal(await nasLink.getAttribute('target'),'_blank');
 
+  await page.getByRole('button',{name:'Choose face…',exact:true}).first().click();
+  await page.locator('dialog.face-review').waitFor();
+  await page.locator('.face-review-frame').first().waitFor();
+  assert.equal(await page.locator('.face-review-frame').count(),2);
+  assert.equal(await page.evaluate(()=>globalThis.__detailedScans||0),0,'Opening review must use only the quick detector');
+  await page.getByRole('button',{name:'Scan photo thoroughly',exact:true}).click();
+  await page.waitForFunction(()=>globalThis.__detailedScans===1);
+  await page.getByRole('button',{name:'Select face 2 in photo',exact:true}).click();
+  await page.locator('dialog.face-review').waitFor({state:'detached'});
+  assert.equal(await page.locator('dialog.face-review').count(),0);
+  assert.equal(await page.locator('#face-choices button').count(),0);
+  const scansBefore=await page.evaluate(()=>globalThis.__detailedScans||0);
+  await page.evaluate(async()=>{
+   const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+   const photo={name:'Photo without NAS frames',file:new File([blob],'no-frames.png'),image:await createImageBitmap(blob)};
+   window.__scanReview=(await import('/face-review.js')).reviewFaces([photo],undefined,{force:true}).then(()=>{window.__scanConfirmed=Boolean(photo.confirmed);photo.image.close();});
+  });
+  await page.getByRole('button',{name:'Scan photo thoroughly',exact:true}).click();
+  await page.getByRole('button',{name:'Select face 1 in photo',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>globalThis.__detailedScans),scansBefore+1);
+  await page.getByRole('button',{name:'Select face 1 in photo',exact:true}).click();
+  await page.waitForFunction(()=>window.__scanConfirmed===true);
+  await page.evaluate(async()=>{
+   const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const blob=await new Promise(r=>canvas.toBlob(r));
+   const photos=await Promise.all(['Review one','Review two'].map(async name=>({name,file:Object.assign(new File([blob],name+'.png'),{nasFaces:[{face_bounding_box:{top_left:{x:.1,y:.1},bottom_right:{x:.3,y:.5}}},{face_bounding_box:{top_left:{x:.5,y:.1},bottom_right:{x:.8,y:.6}}}]}),image:await createImageBitmap(blob)})));
+   window.__backReview=(await import('/face-review.js')).reviewFaces(photos,undefined,{force:true}).then(()=>{window.__backResult=photos.map(p=>p.confirmed?.box||null);photos.forEach(p=>p.image.close());});
+  });
+  await page.getByRole('button',{name:'Select face 1 in photo',exact:true}).click();
+  await page.getByText('Review two · 2 / 2',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByText('Review one · 1 / 2',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Select face 2 in photo',exact:true}).click();
+  await page.getByText('Review two · 2 / 2',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Skip this photo',exact:true}).click();
+  await page.waitForFunction(()=>window.__backResult?.length===2);
+  assert.equal(await page.evaluate(()=>window.__backResult[0][0]),.5);
+  assert.equal(await page.evaluate(()=>window.__backResult[1]),null);
+  await page.evaluate(async()=>{
+   window.__openAutoReview=async()=>{
+    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const blob=await new Promise(r=>canvas.toBlob(r));
+    const photo={name:'Automatic retry test',file:Object.assign(new File([blob],'retry.png'),{nasFaces:[{face_bounding_box:{top_left:{x:.2,y:.1},bottom_right:{x:.8,y:.9}}}]}),image:await createImageBitmap(blob)};
+    window.__autoConfirmed=false;globalThis.__refinementFails=true;
+    (await import('/face-review.js')).reviewFaces([photo],undefined,{force:true}).then(()=>{window.__autoConfirmed=Boolean(photo.confirmed);photo.image.close();});
+   };
+   await window.__openAutoReview();
+  });
+  assert.equal(await page.getByRole('checkbox',{name:'Automatically scan thoroughly when refinement fails',exact:true}).isChecked(),true);
+  await page.getByRole('button',{name:'Select face 1 in photo',exact:true}).click();
+  await page.waitForFunction(()=>window.__autoConfirmed===true);
+  const scansAfterAutomatic=await page.evaluate(()=>globalThis.__detailedScans);
+  await page.evaluate(()=>window.__openAutoReview());
+  await page.getByRole('checkbox',{name:'Automatically scan thoroughly when refinement fails',exact:true}).uncheck();
+  await page.getByRole('button',{name:'Select face 1 in photo',exact:true}).click();
+  await page.getByText('Try “Scan photo thoroughly” for better detection, or mark the alignment points manually.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>globalThis.__detailedScans),scansAfterAutomatic);
+  await page.evaluate(()=>{globalThis.__scanFails=true;});
+  await page.getByRole('button',{name:'Scan photo thoroughly',exact:true}).click();
+  await page.getByText('The detailed face models could not be loaded. Reload Gaudo and retry.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.evaluate(()=>window.__openAutoReview());
+  assert.equal(await page.getByRole('checkbox',{name:'Automatically scan thoroughly when refinement fails',exact:true}).isChecked(),false);
+  await page.getByRole('checkbox',{name:'Automatically scan thoroughly when refinement fails',exact:true}).check();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.evaluate(()=>{globalThis.__refinementFails=false;globalThis.__scanFails=false;});
+
+
+
+
   await page.locator('#shots input[type=checkbox]').first().uncheck();
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===5);
   await page.locator('[data-gallery-filter="excluded"]').click();
@@ -102,8 +218,14 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.locator('#shots input[type=checkbox]').click();
   await page.locator('[data-gallery-filter="all"]').click();
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===6);
+  await page.locator('#photoQuality').selectOption('source');
+  await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===5);
+  await page.locator('#photoQuality').selectOption('face');
+  await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===5);
+  await page.locator('#photoQuality').selectOption('allow');
+  await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===6);
   await page.screenshot({path:path.join(values.output,'gallery-desktop.png'),fullPage:true});
-  await page.locator('#panel-photos [data-go="edit"]').click();
+  await page.locator('#panel-photos [data-go="edit"]:visible').click();
   assert.equal(await page.locator('#timeline-scroll').isVisible(),true);
   await page.locator('#fullscreen-preview').click();
   await page.waitForFunction(()=>document.fullscreenElement?.id==='preview-monitor'||document.getElementById('preview-monitor').classList.contains('is-expanded'));
@@ -114,7 +236,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
   await page.waitForLoadState('networkidle');
   const beforeChanges=requests.filter(r=>['items','image'].includes(r.operation.kind)).length;
-  await page.locator('[data-step="photos"]').click();
+  await page.locator('button[data-step="photos"]').click();
   await page.locator('#fromDate').fill('2020-01-01');await page.locator('#fromDate').dispatchEvent('change');
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===5);
   await page.locator('#fromDate').fill('');await page.locator('#fromDate').dispatchEvent('change');
@@ -125,7 +247,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.locator('#fromDate').fill('');await page.locator('#fromDate').dispatchEvent('change');
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===6);
   assert.equal(requests.filter(r=>['items','image'].includes(r.operation.kind)).length,beforeChanges,'Date filters must reuse catalog and prepared photos');
-  await page.locator('[data-step="edit"]').click();
+  await page.locator('button[data-step="edit"]').click();
   const music=Buffer.alloc(44+22050*12*2);music.write('RIFF',0);music.writeUInt32LE(music.length-8,4);music.write('WAVEfmt ',8);music.writeUInt32LE(16,16);music.writeUInt16LE(1,20);music.writeUInt16LE(1,22);music.writeUInt32LE(22050,24);music.writeUInt32LE(44100,28);music.writeUInt16LE(2,32);music.writeUInt16LE(16,34);music.write('data',36);music.writeUInt32LE(music.length-44,40);
   await page.locator('#music').setInputFiles({name:'Erinnerungen.wav',mimeType:'audio/wav',buffer:music});
   await page.waitForFunction(()=>document.getElementById('audio-track-name').textContent==='Erinnerungen.wav');
@@ -136,29 +258,103 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const previous=await page.locator('#musicSeek').inputValue();await page.locator('#timeline-zoom').focus();await page.keyboard.press('End');
   assert.equal(await page.locator('#musicSeek').inputValue(),previous,'Timeline zoom must preserve the preview position');
   await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(values.output,'timeline-desktop.png')});
-  await page.locator('[data-step="export"]').focus();await page.keyboard.press('Enter');
+  await page.locator('button[data-step="export"]').focus();await page.keyboard.press('Enter');
   assert.equal(await page.locator('#step-title').innerText(),'Save your film');
   assert.equal(await page.locator('#export-music').innerText(),'Erinnerungen.wav');
   assert.equal(await page.locator('#export-photo-count').innerText(),'6 Photos');
   await page.setViewportSize({width:390,height:844});
   for(const step of ['connection','photos','edit','export']){
-   await page.locator(`[data-step="${step}"]`).click();
+   await page.locator(`button[data-step="${step}"]`).click();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Mobile horizontal overflow in '+step);
   }
-  await page.locator('[data-step="edit"]').click();await page.screenshot({path:path.join(values.output,'timeline-mobile.png'),fullPage:true});
+  await page.locator('button[data-step="edit"]').click();await page.screenshot({path:path.join(values.output,'timeline-mobile.png'),fullPage:true});
   const beforeWarm=requests.filter(r=>['items','image'].includes(r.operation.kind)).length;
   await page.reload();await page.waitForFunction(()=>document.getElementById('people').options.length===2&&!document.getElementById('session').hidden);
   assert.equal(await page.locator('#connection').isVisible(),false,'Saved connection must be restored');
   assert.equal(requests.filter(request=>request.operation.kind==='login').length,1,'Reload must not log in again');
-  await page.locator('[data-step="photos"]').click();
+  await page.locator('button[data-step="photos"]').click();
   await page.getByRole('button',{name:'Mara 6 photos',exact:true}).click();
   await page.locator('[name="photoPolicy"][value="manual"]').check();
   await page.locator('#import').click();
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===6);
   assert.equal(requests.filter(r=>['items','image'].includes(r.operation.kind)).length,beforeWarm,'Warm reload must reuse metadata and preview blobs');
   assert.equal(await page.evaluate(()=>globalThis.__refinements||0),0,'Warm reload must reuse refined face measurements');
+  assert.equal(await page.evaluate(()=>globalThis.__detailedScans||0),0,'Warm reload must not repeat detailed scans');
   assert.equal(requests.some(request=>'sid' in request),false,'No session token may be sent by browser code');
-  await page.locator('[data-step="connection"]').click();
+  await page.setViewportSize({width:1440,height:1100});
+  const faceRequestsBeforeMosaic=requests.filter(r=>r.operation.kind==='faces').length;
+  await page.locator('#project-mode').selectOption('mosaic');
+  await page.locator('button[data-step="photos"]').click();
+  await page.locator('#import').click();
+  await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
+  assert.equal(await page.locator('#mosaic-sources article').count(),6);
+  await page.locator('#import').click();await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
+  assert.match(await page.locator('#phase').innerText(),/6 cached.*0 newly analyzed/);
+  await page.locator('button[data-step="edit"]').click();
+  assert.equal(await page.locator('#step-title').innerText(),'Build your face mosaic');
+  assert.match(await page.locator('#photo-format-summary').textContent(),/1 RAW photos ignored/);
+  await page.locator('#mosaic-browse-target').click();
+  assert.equal(await page.locator('#mosaic-target-grid button').count(),6);
+  await page.locator('#mosaic-target-sort').selectOption('oldest');
+  assert.match(await page.locator('#mosaic-target-grid button').first().getAttribute('aria-label'),/2019/);
+  await page.locator('#mosaic-target-search').fill('2024');
+  await page.waitForFunction(()=>document.querySelectorAll('#mosaic-target-grid button').length===1);
+  await page.locator('#mosaic-target-grid button').click();
+  await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
+  assert.match(await page.locator('#mosaic-target-name').innerText(),/2024/);
+
+  await page.locator('#mosaic-layout').selectOption('collage');
+  await page.locator('#mosaic-size').fill('512');await page.locator('#mosaic-tiles').fill('20');
+  await page.locator('#mosaic-generate').click();
+  await page.waitForFunction(()=>document.getElementById('mosaic-preview').dataset.ready==='true');
+  assert.match(await page.locator('#mosaic-result').innerText(),/5 different photos/);
+  assert.equal(requests.filter(r=>r.operation.kind==='faces').length,faceRequestsBeforeMosaic,'Mosaics must not require face landmark recognition');
+  await page.screenshot({path:path.join(values.output,'mosaic-desktop.png'),fullPage:true});
+  await page.locator('#fullscreen-preview').click();
+  await page.waitForFunction(()=>document.fullscreenElement?.id==='preview-monitor'||document.getElementById('preview-monitor').classList.contains('is-expanded'));
+  const detailRequestsBefore=requests.filter(r=>r.operation.kind==='image'&&r.operation.size==='xl').length;
+  await page.locator('#mosaic-zoom-in').click();await page.locator('#mosaic-zoom-in').click();
+  await page.waitForFunction(()=>Number(document.getElementById('mosaic-preview').dataset.zoom)>=4);
+  await page.locator('#mosaic-zoom-in').click();await page.locator('#mosaic-zoom-in').click();
+  await page.waitForFunction(()=>Number(document.getElementById('mosaic-preview').dataset.zoom)>=16);
+  await page.waitForFunction(()=>Number(document.getElementById('mosaic-preview').dataset.detailSources)>0);
+  const visibleSourceIds=await page.locator('#mosaic-preview').getAttribute('data-visible-photo-ids');
+  assert.ok(visibleSourceIds.split(',').length<5,'A deep zoom must not load the whole collection');
+
+  const viewerBox=await page.locator('#mosaic-preview').boundingBox();
+  await page.mouse.move(viewerBox.x+viewerBox.width/2,viewerBox.y+viewerBox.height/2);await page.mouse.down();await page.mouse.move(viewerBox.x+viewerBox.width*.7,viewerBox.y+viewerBox.height*.55,{steps:5});await page.mouse.up();
+  await page.waitForFunction(()=>Number(document.getElementById('mosaic-preview').dataset.visibleSources)>0);
+  await page.locator('#mosaic-zoom-fit').click();
+  await page.waitForFunction(()=>Number(document.getElementById('mosaic-preview').dataset.zoom)===1);
+  await page.locator('#fullscreen-preview').click();
+
+  await page.locator('button[data-step="export"]').click();
+  assert.equal(await page.locator('#mosaic-format').inputValue(),'heic');assert.equal(await page.locator('#mosaic-max-mb').inputValue(),'30');
+  await page.locator('#mosaic-max-mb').fill('1');
+  const originalsBefore=requests.filter(r=>r.operation.kind==='original').length;
+  const mosaicDownload=page.waitForEvent('download');await page.locator('#mosaic-save').click();
+  const downloaded=await mosaicDownload;assert.equal(downloaded.suggestedFilename(),'gaudo-face-mosaic.heic');
+  await downloaded.saveAs(path.join(values.output,'mosaic-test.heic'));
+  assert.ok(fs.statSync(path.join(values.output,'mosaic-test.heic')).size<=1000000);
+  assert.equal(requests.filter(r=>r.operation.kind==='original').length-originalsBefore,5,'Each used source must render from its original exactly once');
+  await page.locator('button[data-step="edit"]').click();
+  await page.locator('#mosaic-target-upload').setInputFiles({name:'Uploaded portrait.png',mimeType:'image/png',buffer:Buffer.from(pngs[0],'base64')});
+  await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
+  assert.match(await page.locator('#mosaic-target-name').innerText(),/Uploaded target/);
+  assert.equal(await page.locator('#mosaic-exclude-target').isDisabled(),true);
+  const beforeUploadedTarget=requests.filter(r=>r.operation.kind==='original').length;
+  await page.locator('#mosaic-generate').click();await page.waitForFunction(()=>document.getElementById('mosaic-preview').dataset.ready==='true');
+  assert.match(await page.locator('#mosaic-result').innerText(),/6 different photos/);
+  assert.equal(requests.filter(r=>r.operation.kind==='original').length,beforeUploadedTarget,'An uploaded target must not be fetched from or added to the NAS');
+  await page.locator('#mosaic-target-upload').setInputFiles({name:'DSCF4716.RAF',mimeType:'image/x-fuji-raf',buffer:Buffer.from('RAW must not be used')});
+  assert.match(await page.locator('#mosaic-target-name').innerText(),/Uploaded portrait.png/);
+  assert.equal(requests.some(r=>r.operation.id===999),false,'RAW photos must never load previews or originals');
+
+  await page.setViewportSize({width:390,height:844});
+  for(const step of ['photos','edit','export']){await page.locator(`button[data-step="${step}"]`).click();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Mosaic mobile horizontal overflow');}
+  await page.locator('#project-mode').selectOption('movie');
+
+  await page.locator('button[data-step="connection"]').click();
   await page.getByText('Local library cache',{exact:false}).first().click();
   await page.evaluate(async()=>{
     const cache=await import('/library-cache.mjs');await cache.registerGroup('test-other-person','Alex',{source:'different-nas'});

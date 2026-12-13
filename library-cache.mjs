@@ -23,7 +23,7 @@ export async function getCatalog(group){
   try{
     const db=await databases(),tx=db.transaction(['groups','items']);
     const [info,items]=await Promise.all([result(tx.objectStore('groups').get(group)),result(tx.objectStore('items').index('group').getAll(group))]);
-    return info?{...info,items:items.map(row=>row.value)}:null;
+    return info?{...info,items:items.sort((a,b)=>Number.isFinite(a.order)&&Number.isFinite(b.order)?a.order-b.order:Number(b.value.time)-Number(a.value.time)||Number(b.value.id)-Number(a.value.id)).map(row=>row.value)}:null;
   }catch{return null;}
 }
 export async function saveCatalog(group,items,{expected,epoch=cacheEpoch(group)}={}){
@@ -33,10 +33,18 @@ export async function saveCatalog(group,items,{expected,epoch=cacheEpoch(group)}
     const tx=db.transaction(['groups','items'],'readwrite'),store=tx.objectStore('items'),groups=tx.objectStore('groups');
     // Replace metadata atomically: a partially refreshed catalog is never presented as complete.
     const keys=await result(store.index('group').getAllKeys(group));for(const key of keys)store.delete(key);
-    for(const value of items)store.put({id:JSON.stringify([group,value.id]),group,value,bytes:bytes(value)});
+    for(const [order,value] of items.entries())store.put({id:JSON.stringify([group,value.id]),group,value,order,bytes:bytes(value)});
     const info=await result(groups.get(group));groups.put({...info,id:group,expected,complete:true,updatedAt:Date.now(),catalogCount:items.length,catalogBytes:items.reduce((sum,item)=>sum+bytes(item),0)});
     await complete(tx);announce();return true;
   }catch{announce();return false;}
+}
+export async function markCatalogChecked(group,epoch=cacheEpoch(group)){
+  try{
+    const db=await databases();if(epoch!==cacheEpoch(group))return;
+    const tx=db.transaction('groups','readwrite'),store=tx.objectStore('groups');
+    const info=await result(store.get(group));if(info)store.put({...info,updatedAt:Date.now()});
+    await complete(tx);
+  }catch{}
 }
 export async function cacheRead(group,kind,key){
   try{const db=await databases();return (await result(db.transaction('assets').objectStore('assets').get(JSON.stringify([group,kind,key]))))?.value;}catch{}

@@ -32,8 +32,9 @@ with tempfile.TemporaryDirectory(prefix='gaudo portable test ') as folder:
     assert 'Gaudo' in subprocess.check_output([str(app/f'gaudo{ext}'), '--version'], env=env, text=True)
     process = subprocess.Popen([str(app/f'gaudo{ext}'), '--no-browser'], cwd=temp, env=env)
     origin = 'http://127.0.0.1:8766'
-    def request(path, data=None, token=None):
+    def request(path, data=None, token=None, content_type=None):
         headers = {'Origin': origin}
+        if content_type: headers['Content-Type'] = content_type
         if token:
             headers['X-Export'] = token
         req = urllib.request.Request(origin+path, data=data, headers=headers)
@@ -65,6 +66,15 @@ with tempfile.TemporaryDirectory(prefix='gaudo portable test ') as folder:
         request('/api/export/frame?repeat=6', bytes([32, 64, 128, 255])*(1920*1080), token)
         movie = request('/api/export/finish', b'', token)
         assert movie[4:8] == b'ftyp' and len(movie)>1000
+        from PIL import Image
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+        plan = {'width':64,'height':64,'format':'heic','max_bytes':1_000_000,'tiles':[{'x':0,'y':0,'w':64,'h':64,'source':1}]}
+        job = json.loads(request('/api/mosaic/start',json.dumps(plan).encode(),content_type='application/json'))['job']
+        original = io.BytesIO(); Image.new('RGB',(800,600),(20,80,170)).save(original,format='PNG')
+        request('/api/mosaic/tile/'+job+'/1',original.getvalue())
+        mosaic = request('/api/mosaic/finish/'+job,b'')
+        assert len(mosaic)<=1_000_000 and Image.open(io.BytesIO(mosaic)).size==(64,64)
         # Missing origin must still be rejected in packaged builds.
         try:
             urllib.request.urlopen(urllib.request.Request(origin+'/api/export/start', data=b''))

@@ -11,17 +11,19 @@ export function showStep(step,{focus=true}={}){
   if(!steps[step] || busy)return;
   active=step;
   for(const [name] of Object.entries(steps))$("panel-"+name).hidden=name!==step;
-  for(const button of document.querySelectorAll("[data-step]")){
+  for(const button of document.querySelectorAll("button[data-step]")){
     if(button.dataset.step===step)button.setAttribute("aria-current","step");
     else button.removeAttribute("aria-current");
   }
   document.body.dataset.step=step;
   $("step-caption").textContent="STEP "+String(Object.keys(steps).indexOf(step)+1).padStart(2,"0")+" OF 04";
-  [$("step-title").textContent,$("step-description").textContent]=steps[step];
+  const mosaic=$('project-mode')?.value==='mosaic';
+  const mosaicSteps={connection:steps.connection,photos:['Choose photos for your mosaic','Choose a Synology person and date range. Your source photos are used to rebuild a target portrait.'],edit:['Build your face mosaic','Choose a target portrait and a uniform grid or mixed-size collage.'],export:['Save your face mosaic','Export from NAS originals as HEIC or JPEG within your chosen file-size limit.']};
+  [$("step-title").textContent,$("step-description").textContent]=(mosaic?mosaicSteps:steps)[step];
   if(location.hash!=="#"+step)history.replaceState(null,"","#"+step);
   if(focus){$("step-title").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
-for(const button of document.querySelectorAll("[data-step],[data-go]"))button.addEventListener("click",event=>{
+for(const button of document.querySelectorAll("button[data-step],[data-go]"))button.addEventListener("click",event=>{
   event.preventDefault();showStep(button.dataset.step||button.dataset.go);
 });
 window.addEventListener("hashchange",()=>showStep(location.hash.slice(1)));
@@ -36,7 +38,7 @@ export function setConnectionState(connection,{advance=false}={}){
   $("connection-badge").textContent=connected?(connection.verified?"Connected":"Saved"):"Not connected";
   $("connection-indicator").textContent=connected?(connection.verified?"Synology connected":"Connection saved"):"NAS not connected";
   $("nav-connection-state").textContent=connected?"Connection saved":"Set up your photo library";
-  document.querySelector('[data-step="connection"]').classList.toggle("is-complete",connected);
+  document.querySelector('button[data-step="connection"]').classList.toggle("is-complete",connected);
   if(connected){
     $("connected-nas").textContent=connection.source||connection.nas;
     $("connected-account").textContent=connection.account||"Signed in";
@@ -57,12 +59,12 @@ export function updateFilm({count=0,available=0,seconds=0,music=null}={}){
   $("photos-next-hint").textContent=ready?"Your photos are ready. Make the film your own.":"Prepare at least two matching photos to start shaping your film.";
   for(const element of document.querySelectorAll("[data-needs-film]"))element.disabled=!ready||busy;
   for(const element of document.querySelectorAll("[data-empty-film]"))element.hidden=ready;
-  document.querySelector('[data-step="photos"]').classList.toggle("is-complete",ready);
+  document.querySelector('button[data-step="photos"]').classList.toggle("is-complete",ready);
 }
 export function setExportBusy(value){
   busy=value;
   document.body.classList.toggle("is-exporting",value);
-  for(const button of document.querySelectorAll("[data-step],[data-go]"))button.disabled=value||button.hasAttribute("data-needs-film")&&!ready;
+  for(const button of document.querySelectorAll("button[data-step],[data-go]"))button.disabled=value||button.hasAttribute("data-needs-film")&&!ready;
   $("exportMovie").textContent=value?"Exporting your film …":"Save film";
 }
 $("service-unavailable").hidden=location.port==="8766";
@@ -76,3 +78,5 @@ document.getElementById('skip-startup').onclick=finishStartup;
 document.querySelector('.app-shell').inert=true;
 
 reportTask("startup","Opening your film studio …",null,null,{priority:50});
+
+window.addEventListener("gaudo:projectchange",()=>showStep(active,{focus:false}));

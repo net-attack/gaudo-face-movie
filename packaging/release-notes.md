@@ -1,16 +1,16 @@
-A new alpha with direct Synology photo links and fullscreen preview.
+Gaudo now includes Face Mosaic alongside Face Movie.
 
-## What changed
+- Build a target portrait entirely from a Synology person's photos, using a regular grid or mixed-size collage. No target overlay is added.
+- Export mosaics from NAS originals as HEIC or JPEG, with a configurable file-size limit that defaults to 30 MB. The imaging runtime is bundled.
+- Choose an adaptive highlight recommendation (Compact, Balanced or Detailed), a custom photo count, or all photos. Remove the old fixed shortlist and short-film duration limits.
+- Set minimum original dimensions or reject face upscaling for video exports.
+- Use direct Synology photo links, fullscreen preview, original-resolution manual face alignment and a stronger optional face scan with a remembered automatic-retry setting.
+- Reuse cached catalogs immediately; check recent changes before rebuilding, preserve cache ordering and show progress in one activity banner.
+- Pick mosaic targets from a date-sortable photo grid or a target-only upload; zoom and pan in fullscreen with visible-area detail loading.
+- Show concurrent jobs as separate progress rows and distinguish cached mosaic analysis from new work.
+- Exclude camera RAW files before project selection and original download.
+- Refresh the Gaudo artwork, action icons and running-mouse loading animation.
 
-- **Show in Synology Photos** on gallery photos opens the exact photo in a new browser tab, respecting Personal or Shared space.
-- Face/person corrections remain in Synology’s own interface. Gaudo does not change or remove person tags. Links never include the saved NAS API session token; the browser may require its own DSM sign-in.
-- **Fullscreen preview** with play/pause, an exit button and Escape support. A window-filling fallback is available when browser fullscreen is unavailable.
+Portable downloads include the native application, face models, music/video tools and the imaging runtime. No separate Python or FFmpeg installation is required. HEIC viewing depends on the viewer installed on your device. Mosaic canvases are limited to 80 megapixels. This remains an alpha.
 
-## Download and start
-
-- **Windows x64:** Extract the complete ZIP and run `gaudo.exe`.
-- **Linux x86_64:** Extract the tar.gz and run `./gaudo`. Requires glibc 2.35+, such as Ubuntu 22.04+ or Debian 12+.
-
-Close Gaudo before replacing the portable application folder. Keep the `runtime` folder beside the executable. Your saved connection and browser library cache remain on your device.
-
-Version alpha.5 and newer can discover this release through **Connection → About & updates**. Updates remain manual.
+Downloads are provided for Windows x64, Linux x86_64 and macOS Apple Silicon ARM64. The Mac build is an experimental alpha without automated runtime tests, Apple Developer signing or notarization.

@@ -25,3 +25,11 @@ test('Completion and error notices are retained until running tasks finish',()=>
  state.announce('Music analysis failed',{error:true});assert.equal(state.current.label,'Indexing');
  state.finish('catalog');assert.equal(state.current.label,'Music analysis failed');assert.equal(state.current.error,true);
 });
+
+test('Concurrent activities remain individually visible in a stable stack',()=>{
+ const state=new ActivityState();state.update('mosaic','Analyzing mosaic sources',10,100,70);state.update('details','Loading photos',null,null,35);state.update('music','Analyzing MP3',1,5,90);
+ assert.deepEqual(state.active.map(row=>row.key),['music','mosaic','details']);
+ state.update('mosaic','Analyzing mosaic sources',40,100,70);
+ assert.equal(state.active.find(row=>row.key==='mosaic').value,40);
+ state.finish('music');assert.deepEqual(state.active.map(row=>row.key),['mosaic','details']);
+});
