@@ -29,14 +29,9 @@ jobs:
       - run: cargo test --locked --manifest-path server/Cargo.toml
       - run: cargo build --locked --release --manifest-path server/Cargo.toml
       - name: Isolate Python build dependencies
-        shell: bash
         run: |
           python -m venv .venv-build
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            echo "$PWD/.venv-build/Scripts" >> "$GITHUB_PATH"
-          else
-            echo "$PWD/.venv-build/bin" >> "$GITHUB_PATH"
-          fi
+          python -c "import os,pathlib; bindir=pathlib.Path('.venv-build').resolve()/('Scripts' if os.name=='nt' else 'bin'); pathlib.Path(os.environ['GITHUB_PATH']).open('a', encoding='utf-8').write(str(bindir)+'\n')"
       - run: python -m pip install -r packaging/requirements.txt
       - run: python -m PyInstaller --noconfirm packaging/analyzer.spec
       - run: python packaging/build.py
