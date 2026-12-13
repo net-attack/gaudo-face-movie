@@ -1,3 +1,4 @@
+import {reportTask,finishTask,showStatus} from "./activity.js";
 import {describe,highlights,styles,segment,reduceSimilar} from "./highlights.mjs";
 import {schedule} from "./music-engine.mjs";
 const $=id=>document.getElementById(id);
@@ -184,11 +185,12 @@ function renderGallery(){
 $("gallery-size").oninput=()=>$("shots").style.setProperty('--photo-size',$("gallery-size").value+'px');
 export function musicUI(change,log){
   let generation=0;
-  function clear(){resetMarkers();$("musicTools").hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute("src");song=null;}
+  function clear(){finishTask('music');resetMarkers();$("musicTools").hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute("src");song=null;}
   $("music").onchange=async()=>{
     const file=$("music").files[0];clear();const run=generation;
     if(!file){change();return;}
-    $("songInfo").textContent="Finding tempo and beats …";
+    $("songInfo").textContent=file.name;
+    reportTask("music","Analyzing music · "+file.name,null,null,{priority:90});
     try{
       const response=await fetch("/api/export/beats",{method:"POST",body:file});
       if(!response.ok)throw Error(await response.text());
@@ -196,7 +198,7 @@ export function musicUI(change,log){
       song={...metadata,file};$("musicTools").hidden=false;player.src=URL.createObjectURL(file);$("songStart").value=0;$("songEnd").value="";
       $("songInfo").textContent=file.name+" · "+metadata.backend+" · "+metadata.duration.toFixed(1)+" s · "+(metadata.beats.length?Math.round(metadata.bpm)+" BPM · "+metadata.beats.length+" Beats":"Even cuts · no steady beat detected");
       change();
-    }catch(error){if(run===generation){$("songInfo").textContent=error.message;log(error.message);change();}}
+    }catch(error){if(run===generation){$("songInfo").textContent="Music analysis unavailable";showStatus(error.message,{error:true});log(error.message);change();}}finally{if(run===generation)finishTask("music");}
   };
   $("silent").onclick=()=>{clear();$("music").value="";$("songInfo").textContent="No music selected";change();};
   for(const id of ["songStart","songEnd"])$(id).onchange=change;

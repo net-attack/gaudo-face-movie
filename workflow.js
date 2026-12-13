@@ -1,3 +1,4 @@
+import {reportTask,finishTask} from "./activity.js";
 const $=id=>document.getElementById(id);
 const steps={
   connection:["Connect your photo library","Connect your Synology NAS to Gaudo. Your people library in Synology Photos is where your film begins."],
@@ -68,8 +69,10 @@ $("service-unavailable").hidden=location.port==="8766";
 showStep(steps[location.hash.slice(1)]?location.hash.slice(1):"connection",{focus:false});
 updateFilm();
 
-export function finishStartup(){document.getElementById('startup').hidden=true;document.querySelector('.app-shell').inert=false;}
-export function startupStage(label){document.getElementById('startup-message').textContent=label;}
+export function finishStartup(){finishTask('startup');document.getElementById('startup').hidden=true;document.querySelector('.app-shell').inert=false;document.dispatchEvent(new Event('gaudo:ready'));}
+export function startupStage(label){reportTask('startup',label,null,null,{priority:50});}
 document.getElementById('skip-startup').onclick=finishStartup;
 
 document.querySelector('.app-shell').inert=true;
+
+reportTask("startup","Opening your film studio …",null,null,{priority:50});

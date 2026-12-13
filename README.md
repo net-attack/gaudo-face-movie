@@ -15,6 +15,10 @@ Get a portable build from [GitHub Releases](https://github.com/net-attack/gaudo-
 
 Keep the `runtime` folder beside the executable and the console window open while working. Gaudo opens its studio in your default browser. FFmpeg, face recognition models and CPU music analysis are included; no separate Rust, Python or FFmpeg installation is needed. A modern browser is required. Closing the console stops the local service.
 
+From **v0.0.1-alpha.5**, Gaudo checks GitHub for newer releases in the background when it starts. Open **Connection → About & updates** to check manually. A new-version notice links to the matching portable download and release notes. Updates are never installed automatically: download the archive, close Gaudo and replace the portable application folder. Your saved connection and browser cache remain on this device. Earlier versions need this first upgrade to be downloaded manually.
+
+A single fixed activity banner at the bottom shows the current operation, counts and percentage across all four workflow steps. Foreground work takes priority over background indexing; export cancellation is available in the same banner.
+
 ## Make your first film
 
 1. **Connection.** Enter your QuickConnect ID or your NAS’s DSM address, sign in and choose **Personal space** or **Shared space**. Synology Photos must already have identified the people in your library. The connection is saved on this computer and checked when Gaudo starts again. You can remove it in Connection settings.

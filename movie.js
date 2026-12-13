@@ -1,3 +1,4 @@
+import {reportTask,finishTask,showStatus} from "./activity.js";
 import {cacheRead,cacheWrite,cacheEpoch} from "./library-cache.mjs";
 import {updateFilm,setExportBusy,finishStartup,startupStage} from "./workflow.js";
 import {renderFilmTimeline,updateTimelinePosition} from "./film-timeline.js";
@@ -25,17 +26,12 @@ try {
 }
 
 const trace=document.querySelector("#trace");
-const progress=document.querySelector("#progress");
 function log(text) {
   trace.append(document.createTextNode(new Date().toLocaleTimeString("en")+"  "+text+"\n"));
   trace.scrollTop=trace.scrollHeight;
 }
 function stage(label,value,max) {
-  $("activity").hidden=false;
-  $("phase").textContent=label;
-  if(max>0){
-    progress.max=max;progress.value=value;
-  }else progress.removeAttribute("value");
+  reportTask('film',label,value,max,{priority:document.body.classList.contains('is-exporting')?100:70});
 }
 async function loadPhotos(selected, regions = [], signal) {
   const decoded = [];
@@ -127,6 +123,7 @@ async function loadPhotos(selected, regions = [], signal) {
   } catch (error) {
     decoded.filter(p=>!photos.includes(p)).forEach(p=>p.image.close());
     if(error.name==='AbortError')throw error;
+    showStatus(error.message,{error:true});
     log("Error · "+error.message);
     status.textContent = error.message;
     return false;
@@ -153,7 +150,7 @@ function selectGroup(group,decoded,total) {
   });
   play.disabled=false;
   for(const photo of decoded) log(photo.name+" · "+(matched.includes(photo)?"in film":"skipped · no match for the selected person"));
-  $("activity").hidden=true;
+  finishTask('film');
   importSummary=matched.length+" of "+total+" Photos dieser Person."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
 }
 function prepare(p) {
@@ -596,9 +593,9 @@ $("exportMovie").onclick=async()=>{
     const video=await finished.blob();
     if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(video);
     const link=$("download");link.href=downloadUrl;link.hidden=false;link.click();status.textContent="Your film is ready to download.";
-  }catch(e){status.textContent=signal.aborted?"Export canceled.":e.message;log(status.textContent);stage(status.textContent,0,1);}
+  }catch(e){showStatus(signal.aborted?"Export canceled.":e.message,{error:!signal.aborted});status.textContent=signal.aborted?"Export canceled.":e.message;log(status.textContent);stage(status.textContent,0,1);}
   finally{
-    $("activity").hidden=true;
+    finishTask('film');
     if(dest)await dest.abort().catch(()=>{});
     if(token)await send("cancel").catch(()=>{});
     for(const img of highRes.values())img.close();highRes.clear();
@@ -610,7 +607,7 @@ $("exportMovie").onclick=async()=>{
 if(core && location.port==="8766"){
   const {setupImport}=await import("./synology.js");
   startupStage('Restoring your Synology connection …');
-  libraryUI=setupImport(loadPhotos,{log,stage,candidates,reselect,updateCatalog,reset:resetFilm,ready:finishStartup,finish:()=>{$("activity").hidden=true;},clear:()=>trace.replaceChildren()});
+  libraryUI=setupImport(loadPhotos,{log,stage,candidates,reselect,updateCatalog,reset:resetFilm,ready:finishStartup,finish:()=>{finishTask('film');},clear:()=>trace.replaceChildren()});
 }
 
 if(!core || location.port!=="8766")finishStartup();

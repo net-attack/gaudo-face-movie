@@ -41,7 +41,7 @@ export class PersonLibrary {
         await new Promise(resolve=>setTimeout(resolve,0));
       }
       signal.throwIfAborted();this.rows=rows;
-      await saveCatalog(this.group,rows,{expected:this.expected,epoch});return rows;
+      await saveCatalog(this.group,rows,{expected:this.expected,epoch});this.progress({complete:true,loaded:rows.length,total:rows.length});return rows;
     })();
     try{return await this.task;}finally{this.task=null;}
   }
@@ -53,10 +53,13 @@ export class PersonLibrary {
     });
   }
   async prefetch(rows,count=6){
-    for(const item of rows.slice(0,count)){
+    const previewRows=rows.slice(0,count);
+    for(const [index,item] of previewRows.entries()){
       this.controller.signal.throwIfAborted();
+      this.progress({phase:'previews',loaded:index,total:previewRows.length});
       const size=item.additional?.thumbnail?.sm==='none'?'m':'sm';
       try{await this.preview(item,size);}catch(error){if(error.name==='AbortError'||error.sessionExpired)throw error;}
     }
+    this.progress({phase:'previews',complete:true,loaded:previewRows.length,total:previewRows.length});
   }
 }

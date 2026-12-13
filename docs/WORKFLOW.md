@@ -59,3 +59,9 @@ The photo gallery is grouped by capture period and related scenes, uses vertical
 The timeline represents actual frame intervals. Seeking and zooming the timeline do not change face alignment or cut timing. Face placement is automatic. Advanced manual cut markers remain available separately.
 
 Tests cover session persistence across native process restarts, token redaction, expired sessions, offline connection removal, selection heuristics, cached range/music changes, warm browser reloads, gallery/timeline navigation and mobile overflow. Browser tests use synthetic images and fixture face measurements. Live NAS certificates, QuickConnect routing and detector accuracy require separate real-device validation.
+
+## Global activity and manual updates
+
+All operational progress is shown in one fixed bottom banner, including startup, catalog building, preview caching, music analysis, face refinement and export. Each operation owns its task entry. Foreground tasks have higher priority; finishing an unrelated task does not clear a running catalog job. Unknown totals use indeterminate progress. Completion and error messages use the same location.
+
+The native update endpoint checks public GitHub releases with semantic version comparison and a short in-memory cache. Alpha installations can see newer alphas and stable releases; stable installations skip prereleases. The UI offers the matching platform archive and release notes. It never replaces files or installs anything automatically, and a failed check does not block the studio.

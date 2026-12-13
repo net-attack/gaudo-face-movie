@@ -215,12 +215,13 @@ dependencies = [
 
 [[package]]
 name = "gaudo-import"
-version = "0.0.1-alpha.4"
+version = "0.0.1-alpha.5"
 dependencies = [
  "axum",
  "getrandom 0.2.17",
  "md5",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "tokio",
@@ -832,6 +833,12 @@ dependencies = [
  "core-foundation-sys",
  "libc",
 ]
+
+[[package]]
+name = "semver"
+version = "1.0.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"

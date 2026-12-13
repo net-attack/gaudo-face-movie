@@ -1,3 +1,4 @@
+mod updates;
 mod connection;
 mod quickconnect;
 mod debug;
@@ -75,6 +76,13 @@ fn local_request(headers:&HeaderMap)->Result<(),Failure>{
         return Err((StatusCode::FORBIDDEN,"Open the local Gaudo studio.".into()));
     }
     Ok(())
+}
+
+async fn revalidate_assets(mut response:Response)->Response {
+    // Replacing a portable installation must not leave the browser running cached old code.
+    response.headers_mut().entry(axum::http::header::CACHE_CONTROL)
+        .or_insert(axum::http::HeaderValue::from_static("no-cache"));
+    response
 }
 
 async fn api(
@@ -384,6 +392,9 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
+        .route("/updates.js",get(||async{([("content-type","text/javascript")],include_str!("../../updates.js"))}))
+        .route("/activity.js",get(||async{([("content-type","text/javascript")],include_str!("../../activity.js"))}))
+        .route("/activity-state.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../activity-state.mjs"))}))
         .route("/library-cache.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-cache.mjs"))}))
         .route("/library-session.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-session.mjs"))}))
         .route("/person-picker.js",get(||async{([("content-type","text/javascript")],include_str!("../../person-picker.js"))}))
@@ -552,11 +563,13 @@ async fn main() {
                 )
             }),
         )
+        .route("/api/updates",post(updates::check))
         .route("/api/connection", post(connection::status))
         .route("/api/connection/refresh", post(connection::refresh))
         .route("/api/synology", post(api))
         .route("/api/synopticon/faces", post(synopticon_faces))
-        .with_state(client);
+        .with_state(client)
+        .layer(axum::middleware::map_response(revalidate_assets));
     let listener = match tokio::net::TcpListener::bind("127.0.0.1:8766").await {
         Ok(listener) => listener,
         Err(error) => {

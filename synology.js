@@ -1,3 +1,4 @@
+import {reportTask,finishTask,showStatus} from "./activity.js";
 import {setConnectionState,showStep} from "./workflow.js";
 import {cachedValue,groupKey,registerGroup,trimCache} from "./library-cache.mjs";
 import {PersonLibrary} from "./library-session.mjs";
@@ -38,20 +39,23 @@ export function setupImport(loadPhotos, debug) {
 
   async function run(action,{lock=true}={}) {
     activeRuns++;
-    if(lock){panel.inert=true;session.inert=true;}
+    if(lock){panel.inert=true;session.inert=true;reportTask('connection','Checking your Synology connection …',null,null,{priority:40});}
     try { await action(); }
     catch (error) {
       if(error.name==="AbortError")return;
+      if(!library?.task){finishTask('catalog');finishTask('preview-cache');}
       if (error.sessionExpired) forgetSession();
       message.textContent = error.message;
+      showStatus(error.message,{error:true});
       debug.log(error.message);
     }
-    finally { activeRuns--;if(!activeRuns)debug.finish();if(lock){panel.inert=false;session.inert=false;} }
+    finally { activeRuns--;if(!activeRuns)debug.finish();if(lock){panel.inert=false;session.inert=false;finishTask('connection');} }
   }
 
   // Migrate away from browser-held session tokens.
   try { sessionStorage.removeItem("gaudo.synology.tabSession");localStorage.removeItem("gaudo.synology.connection"); } catch {}
   function forgetSession() {
+    finishTask('catalog');finishTask('preview-cache');finishTask('film');
     sid = undefined;library?.abort();library=null;runController?.abort();personVersion++;
     people.replaceChildren();
     session.hidden = true;
@@ -125,6 +129,7 @@ export function setupImport(loadPhotos, debug) {
     await restoreSession(await response.json());
   });
   people.onchange=()=>{
+    finishTask('catalog');finishTask('preview-cache');finishTask('film');
     runController?.abort();library?.abort();personVersion++;
     importButton.disabled=true;document.getElementById('refresh-library').disabled=!people.value;preparedPerson=null;preparedKeys.clear();
     debug.reset();
@@ -135,9 +140,12 @@ export function setupImport(loadPhotos, debug) {
     const sessionId=sid;
     library=new PersonLibrary({group,expected,
       request:(operation,image,signal)=>{if(sid!==sessionId)throw new DOMException('Connection changed','AbortError');return request({...operation,person_id:Number(person)},image,signal);},
-      progress:({cached,loaded,total,offline})=>{
+      progress:({cached,loaded,total,offline,complete,phase})=>{
         if(version!==personVersion)return;
-        document.getElementById('person-library-status').textContent=(cached?'Local catalog':'Building local catalog')+' · '+loaded.toLocaleString('en')+' / '+total.toLocaleString('en')+' photos'+(offline?' · saved snapshot':'');
+        const key=phase==='previews'?'preview-cache':'catalog';
+        if(cached||offline||complete){finishTask(key);return;}
+        const label=(phase==='previews'?'Caching photo previews':'Building local catalog')+' · '+loaded.toLocaleString('en')+' / '+total.toLocaleString('en')+' photos';
+        reportTask(key,label,loaded,total,{priority:phase==='previews'?10:20});
       }
     });
     const selectedLibrary=library;
@@ -145,9 +153,10 @@ export function setupImport(loadPhotos, debug) {
       await registerGroup(group,selected.text,{source:source||nas,account,team});
       const rows=await selectedLibrary.catalog();
       if(version!==personVersion)return;
+      finishTask('catalog');
       importButton.disabled=rows.length<2;
       message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Choose a date range or prepare your film.';
-      selectedLibrary.prefetch(rows,6).catch(error=>{if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
+      selectedLibrary.prefetch(rows,6).catch(error=>{if(version!==personVersion)return;finishTask('preview-cache');if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
     },{lock:false});
   };
   document.getElementById('refresh-library').onclick=()=>run(async()=>{
@@ -159,6 +168,7 @@ export function setupImport(loadPhotos, debug) {
   window.addEventListener('gaudo:cacheclearing',event=>{
     if(!library || event.detail.group&&event.detail.group!==library.group)return;
     library.abort();runController?.abort();library=null;personVersion++;
+    finishTask('catalog');finishTask('preview-cache');finishTask('film');
     document.getElementById('person-library-status').textContent='Cache cleared. Select the person again to rebuild it.';
   });
   document.querySelector("#debugDirect").onclick=()=>run(async()=>{
