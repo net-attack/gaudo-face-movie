@@ -148,4 +148,6 @@ Camera RAW photos (including RAF, NEF, CR2/CR3, ARW and DNG) are excluded from v
 
 Appearance can be set to **Light**, **Dark** or **Auto** in the studio header. Auto follows your operating system; your choice is saved on this device.
 
-Mosaic matching uses spatial color and edge descriptors, then subdivides poorly matched regions in up to eight refinement passes. Configure the similarity target and maximum tiles (up to 30,000). Similarity is an estimated color/structure score, not identity confidence; a restricted color palette may prevent reaching the target. Source analysis is cached independently of the portrait and layout.
+Mosaic matching uses spatial color and edge descriptors, then continuously subdivides poorly matched regions and grows the output resolution when needed (up to the 80 megapixel canvas budget). Live previews retain the best result; use **Stop & keep result** to stop and export it. Configure only the quality goal; no adaptive tile or pass limit is required. Similarity is an estimated color/structure score, not identity confidence; a restricted color palette may prevent reaching the target. Source analysis is cached independently of the portrait and layout.
+
+In Face Mosaic mode, selecting a person starts source preparation automatically. Changing the date range reuses cached photo features; no separate Prepare action is needed.

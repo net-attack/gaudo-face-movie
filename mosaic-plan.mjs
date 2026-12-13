@@ -114,9 +114,9 @@ function initialMosaic(image,pool,options,progress=()=>{}){
 }
 
 // Refine only poorly matched regions, evaluating actual cropped photo features after each pass.
-export function planMosaic(image,pool,options,progress=()=>{}){
- const budget=clamp(Math.floor(Number(options.maxTiles)||16000),1,30000);
- if(options.adaptive!==false){if(options.useAll&&pool.length>budget)throw Error('Increase maximum adaptive tiles to include every selected source photo.');options={...options,count:Math.min(options.count,budget)};}
+export function planMosaic(image,pool,options,progress=()=>{},preview=null){
+ const desired=options.quality===undefined?85:Number(options.quality);
+ if(!Number.isFinite(desired)||desired<50||desired>100)throw Error('Choose a target similarity from 50% to 100%. This is an optimization goal, not a guaranteed minimum.');
  const initial=initialMosaic(image,pool,options,(value,total)=>progress(value,total,'Initial photo matching'));
  const byId=new Map(pool.map(photo=>[photo.id,photo])),cache=new Map();
  const photos=pool.map(photo=>({...photo,mean:[0,1,2].map(c=>photo.feature.pixels.reduce((sum,v,i)=>sum+(i%3===c?v:0),0)/(photo.feature.pixels.length/3))}));
@@ -125,7 +125,8 @@ export function planMosaic(image,pool,options,progress=()=>{}){
  const evaluate=tile=>{const target=descriptor(image,tile,initial.width,initial.height),actual=values(byId.get(tile.source),tile);return {...tile,target,error:detailDistance(target.values,actual)};};
  let tiles=initial.tiles.map(evaluate);
  const similarity=()=>100*(1-Math.min(1,Math.sqrt(tiles.reduce((sum,t)=>sum+t.error*t.w*t.h,0)/tiles.reduce((sum,t)=>sum+t.w*t.h,0))/255));
- const initialQuality=similarity(),desired=clamp(Number(options.quality)||85,50,99),maxTiles=clamp(Math.floor(Number(options.maxTiles)||16000),tiles.length,30000),history=[initialQuality];
+ const initialQuality=similarity(),history=[initialQuality];
+ let bestTiles=tiles,bestQuality=initialQuality;
  const best=(rect)=>{
   const target=descriptor(image,rect,initial.width,initial.height),shortlist=[];
   for(const photo of photos){const score=meanDistance(photo.mean,target.mean)+.5*signatureDistance(photo.signature,target.signature);if(shortlist.length<32||score<shortlist.at(-1).score){shortlist.push({photo,score});shortlist.sort((a,b)=>a.score-b.score);if(shortlist.length>32)shortlist.pop();}}
@@ -133,10 +134,20 @@ export function planMosaic(image,pool,options,progress=()=>{}){
   return {...rect,source:winner.id,target,error:score};
  };
  let iterations=0,reason=initialQuality>=desired?'target reached':'refinement disabled';
- if(options.adaptive!==false)for(let pass=0;pass<8&&similarity()<desired;pass++){
-  const remaining=Math.floor((maxTiles-tiles.length)/3);if(remaining<1){reason='tile limit reached';break;}
-  const candidates=tiles.filter(t=>t.w>=16&&t.h>=16).sort((a,b)=>b.error*b.w*b.h-a.error*a.w*a.h).slice(0,Math.min(remaining,Math.max(1,Math.ceil(tiles.length*.3))));
-  if(!candidates.length){reason='minimum tile size reached';break;}
+ const snapshot=()=>({...initial,tiles:bestTiles.map(({target,error,...tile})=>tile),used:new Set(bestTiles.map(t=>t.source)).size,quality:{similarity:bestQuality,initial:initialQuality,threshold:desired,iterations,history:[...history],reason,met:bestQuality>=desired}});
+ if(preview)preview(snapshot());
+ const flatSources=photos.every(photo=>photo.feature.pixels.every((value,i)=>value===photo.feature.pixels[i%3]));
+ const flatTarget=descriptor(image,{x:0,y:0,w:initial.width,h:initial.height},initial.width,initial.height).variance===0;
+ if(bestQuality<desired&&flatSources&&flatTarget)reason='source-photo matching limit reached';
+ if(options.adaptive!==false&&!(flatSources&&flatTarget))for(let pass=0;bestQuality<desired;pass++){
+  const candidates=tiles.filter(t=>t.w>=32&&t.h>=32&&t.error>1e-8).sort((a,b)=>b.error*b.w*b.h-a.error*a.w*a.h).slice(0,Math.max(1,Math.ceil(tiles.length*.3)));
+  if(!candidates.length){
+   const grown=mosaicDimensions(initial.width/initial.height,Math.min(16000,Math.max(initial.width,initial.height)*2));
+   if(grown.width<=initial.width||grown.height<=initial.height){reason='output-resolution limit reached';break;}
+   const sx=grown.width/initial.width,sy=grown.height/initial.height;
+   const scale=t=>({...t,x:Math.round(t.x*sx),y:Math.round(t.y*sy),w:Math.round((t.x+t.w)*sx)-Math.round(t.x*sx),h:Math.round((t.y+t.h)*sy)-Math.round(t.y*sy)});
+   initial.width=grown.width;initial.height=grown.height;tiles=tiles.map(t=>evaluate(scale(t)));bestTiles=bestTiles.map(t=>evaluate(scale(t)));continue;
+  }
   const passQuality=similarity();
   const replacements=new Map(),counts=new Map();for(const t of tiles)counts.set(t.source,(counts.get(t.source)||0)+1);
   for(let i=0;i<candidates.length;i++){
@@ -146,13 +157,15 @@ export function planMosaic(image,pool,options,progress=()=>{}){
     const source=byId.get(parent.source);let index=0,loss=Infinity;for(let c=0;c<children.length;c++){const t=children[c],error=detailDistance(t.target.values,values(source,t));if(error-t.error<loss){loss=error-t.error;index=c;}}
     children[index]=evaluate({...children[index],source:parent.source});
    }
-   const before=parent.error*parent.w*parent.h,after=children.reduce((sum,t)=>sum+t.error*t.w*t.h,0);
-   if(after<before*.999){replacements.set(parent,children);counts.set(parent.source,counts.get(parent.source)-1);for(const t of children)counts.set(t.source,(counts.get(t.source)||0)+1);}
+   replacements.set(parent,children);counts.set(parent.source,counts.get(parent.source)-1);for(const t of children)counts.set(t.source,(counts.get(t.source)||0)+1);
    if(i%32===0)progress(i,candidates.length,'Refining mosaic · pass '+(pass+1)+' · similarity '+passQuality.toFixed(1)+'%');
   }
-  if(!replacements.size){reason='source-photo matching limit reached';break;}
-  tiles=tiles.flatMap(t=>replacements.get(t)||[t]);iterations++;history.push(similarity());if(similarity()<desired&&history.at(-1)-history.at(-2)<.03){reason='source-photo matching limit reached';break;}reason=similarity()>=desired?'target reached':'iteration limit reached';
+  tiles=tiles.flatMap(t=>replacements.get(t)||[t]);iterations++;
+  const quality=similarity();if(quality>bestQuality){bestQuality=quality;bestTiles=tiles;}
+  history.push(bestQuality);reason=bestQuality>=desired?'target reached':'refining';
+  progress(iterations,0,'Refining mosaic · pass '+iterations+' · '+tiles.length.toLocaleString('en')+' tiles · best '+bestQuality.toFixed(1)+'% / '+desired+'%');
+  if(preview)preview(snapshot());
  }
- const quality=similarity();progress(1,1,'Mosaic similarity '+quality.toFixed(1)+'%');
- return {...initial,tiles:tiles.map(({target,error,...tile})=>tile),used:new Set(tiles.map(t=>t.source)).size,quality:{similarity:quality,initial:initialQuality,threshold:desired,iterations,history,reason,met:quality>=desired}};
+ progress(1,1,'Mosaic similarity '+bestQuality.toFixed(1)+'%');
+ return snapshot();
 }

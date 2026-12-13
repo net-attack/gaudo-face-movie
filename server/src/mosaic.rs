@@ -34,7 +34,7 @@ async fn start(headers:HeaderMap,Json(plan):Json<Value>)->Result<Response,Failur
  crate::local_request(&headers)?;
  tokio::task::spawn_blocking(move||{
   let parsed:Plan=serde_json::from_value(plan.clone()).map_err(fail)?;
-  if !(64..=16000).contains(&parsed.width)||!(64..=16000).contains(&parsed.height)||u64::from(parsed.width)*u64::from(parsed.height)>80_000_000||!(1_000_000..=500_000_000).contains(&parsed.max_bytes)||!matches!(parsed.format.as_str(),"heic"|"jpeg")||parsed.tiles.is_empty()||parsed.tiles.len()>30000{return Err(fail("Invalid mosaic size, format or tile count."));}
+  if !(64..=16000).contains(&parsed.width)||!(64..=16000).contains(&parsed.height)||u64::from(parsed.width)*u64::from(parsed.height)>80_000_000||!(1_000_000..=500_000_000).contains(&parsed.max_bytes)||!matches!(parsed.format.as_str(),"heic"|"jpeg")||parsed.tiles.is_empty()||parsed.tiles.len() as u64>(u64::from(parsed.width)*u64::from(parsed.height)/64).max(30000){return Err(fail("Invalid mosaic size, format or tile count."));}
   for tile in &parsed.tiles{if tile.source==0||tile.w==0||tile.h==0||tile.x.checked_add(tile.w).is_none_or(|x|x>parsed.width)||tile.y.checked_add(tile.h).is_none_or(|y|y>parsed.height){return Err(fail("Invalid mosaic tile."));}}
   let mut guard=JOB.lock().map_err(|_|fail("Mosaic renderer unavailable."))?;
   if guard.as_ref().is_some_and(|job|job.touched.elapsed()<Duration::from_secs(1800)){return Err(fail("A mosaic is already rendering. Cancel it first."));}

@@ -171,6 +171,7 @@ export function setupImport(loadPhotos, debug) {
       importButton.disabled=usable<2;
       message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Choose a date range or prepare your film.';
       selectedLibrary.prefetch(rows.filter(row=>!isRawPhoto(row)),6).catch(error=>{if(version!==personVersion)return;finishTask('preview-cache');if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
+      if(document.getElementById('project-mode').value==='mosaic')await prepareFilm();
     },{lock:false});
   };
   document.getElementById('refresh-library').onclick=()=>run(async()=>{
@@ -178,7 +179,7 @@ export function setupImport(loadPhotos, debug) {
     const selectedLibrary=library,version=personVersion;
     selectedLibrary.faceRefresh=Date.now();preparedPerson=null;preparedKeys.clear();
     await selectedLibrary.catalog({refresh:true});
-    if(version===personVersion)message.textContent='Photo catalog refreshed. Prepare the film to include any new moments.';
+    if(version===personVersion){if(document.getElementById('project-mode').value==='mosaic')await prepareFilm();else message.textContent='Photo catalog refreshed. Prepare the film to include any new moments.';}
   },{lock:false});
   window.addEventListener('gaudo:cacheclearing',event=>{
     if(!library || event.detail.group&&event.detail.group!==library.group)return;
@@ -380,10 +381,11 @@ export function setupImport(loadPhotos, debug) {
     const saved=await connectionStatus();
     if(saved.connected)await restoreSession(saved);
   }).finally(()=>debug.ready());
-  window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();});
+  window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();if(document.getElementById('project-mode').value==='mosaic'&&people.value&&library)run(prepareFilm,{lock:false});});
   return {refresh(){
     updateRecommendation(library?.rows||[]);
-    if(!preparedPerson||preparedPerson!==people.value||!library)return false;
+    if(!library||!people.value)return false;
+    if(document.getElementById('project-mode').value!=='mosaic'&&(!preparedPerson||preparedPerson!==people.value))return false;
     clearTimeout(refreshTimer);runController?.abort();
     refreshTimer=setTimeout(()=>run(prepareFilm,{lock:false}),180);return true;
   }};
