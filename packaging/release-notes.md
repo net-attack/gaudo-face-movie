@@ -9,6 +9,7 @@ Gaudo now includes Face Mosaic alongside Face Movie.
 - Reuse cached catalogs immediately; check recent changes before rebuilding, preserve cache ordering and show progress in one activity banner.
 - Pick mosaic targets from a date-sortable photo grid or a target-only upload; zoom and pan in fullscreen with visible-area detail loading.
 - Show concurrent jobs as separate progress rows and distinguish cached mosaic analysis from new work.
+- Accept Synology originals wrapped in single-photo ZIP downloads without re-encoding them.
 - Exclude camera RAW files before project selection and original download.
 - Add Light, Dark and Auto appearance modes, with a saved preference and live system-theme switching.
 - Show face-refinement progress in a photo overlay and notifications as animated bubbles.

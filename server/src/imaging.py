@@ -2,12 +2,35 @@
 import io
 import json
 import sys
+import zipfile
 from pathlib import Path
 from PIL import Image, ImageOps
 import pillow_heif
 
 pillow_heif.register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 120_000_000
+
+def unpack_original(data):
+    maximum = 256 * 1024 * 1024
+    supported = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.bmp', '.gif'}
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if len(entries) > 256:
+            raise ValueError('The NAS original archive contains too many entries.')
+        images = [entry for entry in entries if not entry.is_dir() and '__MACOSX' not in Path(entry.filename).parts and not Path(entry.filename).name.startswith('._') and Path(entry.filename).suffix.lower() in supported]
+        if len(images) != 1:
+            raise ValueError('The NAS download must contain exactly one supported photo. Camera RAW files are excluded.')
+        entry = images[0]
+        if entry.file_size > maximum or entry.flag_bits & 1:
+            raise ValueError('The NAS original archive is too large or encrypted.')
+        with archive.open(entry) as stream:
+            original = stream.read(maximum + 1)
+        if len(original) > maximum:
+            raise ValueError('The NAS original exceeds the supported size limit.')
+        with Image.open(io.BytesIO(original)) as image:
+            if image.width * image.height > 120_000_000:
+                raise ValueError('The NAS original exceeds the supported pixel limit.')
+        return original
 
 def encode_limited(image, path, format_name, maximum):
     if format_name not in ('heic', 'jpeg') or not 1_000_000 <= maximum <= 500_000_000:
@@ -86,7 +109,9 @@ def worker(directory):
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1] == '--decode':
+        if sys.argv[1] == '--unpack-original':
+            sys.stdout.buffer.write(unpack_original(sys.stdin.buffer.read()))
+        elif sys.argv[1] == '--decode':
             with Image.open(io.BytesIO(sys.stdin.buffer.read())) as source:
                 image = ImageOps.exif_transpose(source).convert('RGB')
             image.save(sys.stdout.buffer, format='PNG')

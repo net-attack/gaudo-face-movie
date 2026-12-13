@@ -21,6 +21,15 @@ fn worker()->std::process::Command{
  let mut command=crate::runtime::command(if local.is_file(){local.into_os_string()}else{if cfg!(windows){"python"}else{"python3"}.into()});
  command.args(["-c",include_str!("imaging.py")]);command
 }
+pub async fn unpack_original(body:Bytes)->Result<Bytes,Failure>{
+ tokio::task::spawn_blocking(move||{
+  let mut child=worker().arg("--unpack-original").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(fail)?;
+  let mut input=child.stdin.take().unwrap();let writer=std::thread::spawn(move||input.write_all(&body));
+  let output=child.wait_with_output().map_err(fail)?;let _=writer.join();
+  if !output.status.success(){let message=serde_json::from_slice::<Value>(&output.stdout).ok().and_then(|value|value["error"].as_str().map(str::to_owned)).unwrap_or_else(||"The Synology original ZIP archive could not be opened.".into());return Err(fail(message));}
+  Ok(Bytes::from(output.stdout))
+ }).await.map_err(fail)?
+}
 async fn start(headers:HeaderMap,Json(plan):Json<Value>)->Result<Response,Failure>{
  crate::local_request(&headers)?;
  tokio::task::spawn_blocking(move||{

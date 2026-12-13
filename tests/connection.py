@@ -4,6 +4,9 @@ Usage: python tests/connection.py /absolute/path/to/gaudo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
+import io
+import zipfile
+from PIL import Image
 import os
 import stat
 import subprocess
@@ -25,6 +28,14 @@ class DSM(BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.headers.get('Cookie') == 'id='+TOKEN
         self.send_response(200)
+        if state.get('archive'):
+            data=io.BytesIO()
+            with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
+                for name,body in state['archive']:archive.writestr(name,body)
+            payload=data.getvalue()
+            self.send_header('Content-Type','application/zip, application/octet-stream')
+            self.send_header('Content-Length',str(len(payload)))
+            self.end_headers();self.wfile.write(payload);return
         self.send_header('Content-Type','application/force-download')
         self.send_header('Content-Disposition','attachment; filename="DSCF4716.RAF"')
         self.send_header('Content-Length','87452160')
@@ -115,6 +126,16 @@ with tempfile.TemporaryDirectory(prefix='gaudo-connection-test-') as folder:
             raise AssertionError('RAW original was accepted')
         except urllib.error.HTTPError as error:
             assert error.code == 415, 'RAW download was not stopped before reading its body'
+
+        photo=io.BytesIO();Image.new('RGB',(16,12),'orange').save(photo,format='JPEG')
+        original=photo.getvalue()
+        for entries,valid in [([('photos/Original.JPG',original),('metadata.json',b'{}')],True),([('DSCF4716.RAF',b'RAW')],False),([('one.jpg',original),('two.jpg',original)],False)]:
+            state['archive']=entries
+            request=urllib.request.Request(origin+'/api/synology',data=json.dumps({'operation':{'kind':'original','id':42}}).encode(),headers={'Origin':origin,'Content-Type':'application/json'})
+            try:
+                with urllib.request.urlopen(request,timeout=30) as response:assert valid and response.read()==original,'ZIP original must retain identical bytes'
+            except urllib.error.HTTPError as error:assert not valid and error.code==400
+        state.pop('archive')
 
         stop()
         assert start()['connected']

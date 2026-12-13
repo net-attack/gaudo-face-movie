@@ -273,10 +273,11 @@ async fn api(
         let raw_mime=raw.iter().any(|extension|mime.to_lowercase().ends_with(&format!("-{extension}")))||mime.to_lowercase().contains("/raw");
         if raw_name||raw_mime{return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE,"Camera RAW originals are excluded. Choose JPEG, PNG, HEIC, TIFF or WebP photos.".into()));}
     }
-    let bytes = response
+    let mut bytes = response
             .bytes()
             .await
             .map_err(|_| fail("Image transfer interrupted."))?;
+    if original && (bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06")){bytes=mosaic::unpack_original(bytes).await?;}
     let image_signature = bytes.starts_with(&[0xff, 0xd8, 0xff])
         || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         || bytes.starts_with(b"GIF8")
