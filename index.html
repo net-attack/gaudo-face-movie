@@ -15,6 +15,7 @@
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
 <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></symbol><symbol id="i-contract" viewBox="0 0 24 24"><path d="M3 8h5V3m8 0v5h5M8 21v-5H3m18 0h-5v5"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
 <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/></symbol>
@@ -86,7 +87,7 @@
 </section>
 </div>
 <aside class="preview-dock" aria-label="Filmvorschau">
-<div class="preview-heading"><h2>Your film preview</h2><span class="badge" id="preview-count">No photos yet</span></div><div class="monitor"><canvas id="screen" width="960" height="540" aria-label="Preview of your face movie"></canvas><div class="empty" id="empty"><img class="empty-mascot" src="/brand/mascot.jpg" width="100" height="100" alt=""><strong>Your story starts here.</strong><p>Add your photos and watch<br>your memories come to life.</p></div></div><div class="preview-footer"><div class="actions" id="film-actions" hidden><button disabled id="play" type="button"><svg class="icon"><use href="#i-play"/></svg> Play preview</button></div><p id="preview-hint">Your preview appears once your photos are ready.</p></div><p id="scheduleWarning" class="notice" role="status" hidden></p>
+<div class="preview-heading"><h2>Your film preview</h2><span class="badge" id="preview-count">No photos yet</span></div><div class="monitor" id="preview-monitor"><button id="fullscreen-preview" class="fullscreen-toggle" type="button" aria-label="View preview fullscreen" aria-pressed="false" title="View preview fullscreen" disabled><svg class="icon"><use href="#i-expand"/></svg></button><div class="fullscreen-controls"><button id="fullscreen-play" type="button" disabled>Play preview</button><span>Esc to exit fullscreen</span></div><canvas id="screen" width="960" height="540" aria-label="Preview of your face movie"></canvas><div class="empty" id="empty"><img class="empty-mascot" src="/brand/mascot.jpg" width="100" height="100" alt=""><strong>Your story starts here.</strong><p>Add your photos and watch<br>your memories come to life.</p></div></div><div class="preview-footer"><div class="actions" id="film-actions" hidden><button disabled id="play" type="button"><svg class="icon"><use href="#i-play"/></svg> Play preview</button></div><p id="preview-hint">Your preview appears once your photos are ready.</p></div><p id="scheduleWarning" class="notice" role="status" hidden></p>
 <div class="guide-card"><span class="eyebrow">THREE SIMPLE STEPS</span><ol><li><span>1</span><div><strong>Choose your photos</strong><p>One person, many moments.</p></div></li><li><span>2</span><div><strong>Make the film your own</strong><p>With movement and optional music.</p></div></li><li><span>3</span><div><strong>Take your memories with you</strong><p>Save as a film and share.</p></div></li></ol></div>
 </aside>
 </div>
@@ -99,6 +100,7 @@
 <script type="module" src="workflow.js"></script>
 <script type="module" src="cache-settings.js"></script>
 <script type="module" src="updates.js"></script>
+<script type="module" src="preview.js"></script>
 <script type="module" src="movie.js"></script>
 </body>
 </html>

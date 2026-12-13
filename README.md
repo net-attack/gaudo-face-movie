@@ -26,6 +26,10 @@ A single fixed activity banner at the bottom shows the current operation, counts
 3. **Shape your film.** Review the preview, choose a style and optionally add music. The timeline shows photo thumbnails with their actual durations above the audio waveform. Click either track to preview that moment. Face placement remains automatic.
 4. **Export.** Choose Full HD or 4K and save the film as an MP4. Export uses 24 frames per second, H.264 video and AAC audio when a soundtrack is present.
 
+Each prepared photo has a **Show in Synology Photos** link that opens the corresponding Personal or Shared space photo in a new tab. Corrections stay in Synology’s own interface; Gaudo does not change or remove person tags. Your browser may ask you to sign in to DSM separately; the saved API session token is never included in a link. Use **Refresh catalog from NAS** after changing assignments.
+
+The preview has a **fullscreen** button, with play/pause and an exit control. Press Escape to return.
+
 The photo gallery scrolls vertically, groups related photos chronologically and provides thumbnail sizing and selected/excluded filters. Include or exclude a photo directly; **Restore suggested selection** returns to the automatic proposal.
 
 Local photo uploads are intentionally not supported. Synology Photos supplies the person identity; local face detection refines the alignment of those imported photos. It is not a separate face-library management workflow.

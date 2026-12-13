@@ -392,6 +392,8 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
+        .route("/preview.js",get(||async{([("content-type","text/javascript")],include_str!("../../preview.js"))}))
+        .route("/nas-links.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../nas-links.mjs"))}))
         .route("/updates.js",get(||async{([("content-type","text/javascript")],include_str!("../../updates.js"))}))
         .route("/activity.js",get(||async{([("content-type","text/javascript")],include_str!("../../activity.js"))}))
         .route("/activity-state.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../activity-state.mjs"))}))

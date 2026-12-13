@@ -1,19 +1,16 @@
-A new alpha with one global activity banner and manual update notifications.
+A new alpha with direct Synology photo links and fullscreen preview.
 
 ## What changed
 
-- **One fixed activity banner** at the bottom of the studio, visible across every workflow step. Catalog counts such as “Building local catalog · 1,300 / 7,323 photos”, face refinement, music analysis and export share the same progress display.
-- Foreground work takes priority over background tasks. Finishing an unrelated job no longer hides another job’s progress. Export cancellation is available directly in the banner.
-- **Update notifications:** Gaudo checks GitHub for a newer release when it starts. Use **Connection → About & updates → Check for updates** to check manually.
-- New-version notices link to the matching Windows or Linux archive and release notes. Notifications can be dismissed. Updates are never installed automatically.
-
-Earlier Gaudo versions need this first upgrade to be downloaded manually. After that, the app can notify you of subsequent releases.
+- **Show in Synology Photos** on gallery photos opens the exact photo in a new browser tab, respecting Personal or Shared space.
+- Face/person corrections remain in Synology’s own interface. Gaudo does not change or remove person tags. Links never include the saved NAS API session token; the browser may require its own DSM sign-in.
+- **Fullscreen preview** with play/pause, an exit button and Escape support. A window-filling fallback is available when browser fullscreen is unavailable.
 
 ## Download and start
 
 - **Windows x64:** Extract the complete ZIP and run `gaudo.exe`.
 - **Linux x86_64:** Extract the tar.gz and run `./gaudo`. Requires glibc 2.35+, such as Ubuntu 22.04+ or Debian 12+.
 
-Keep the `runtime` folder beside the executable and the console window open while working. The studio opens in your browser. FFmpeg, face models and CPU music analysis are included. Checksums and third-party notices are included.
+Close Gaudo before replacing the portable application folder. Keep the `runtime` folder beside the executable. Your saved connection and browser library cache remain on your device.
 
-To update an existing portable installation, close Gaudo and replace its application folder with the newly extracted version. The saved Synology connection and browser library cache remain on your device.
+Version alpha.5 and newer can discover this release through **Connection → About & updates**. Updates remain manual.

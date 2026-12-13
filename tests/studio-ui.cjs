@@ -91,6 +91,10 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.getByRole('button',{name:'Mara 6 photos',exact:true}).click();await page.locator('[name="photoPolicy"][value="manual"]').check();await page.locator('#import').click();
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===6).catch(async error=>{console.error(await page.evaluate(()=>({status:document.getElementById('status').textContent,nas:document.getElementById('nas-status').textContent,trace:document.getElementById('trace').textContent,shots:document.querySelectorAll('#shots article').length,timeline:document.querySelectorAll('#photo-track button').length})),errors);throw error;});
   assert.equal(await page.locator('#exportMovie').isEnabled(),true);
+  const nasLink=page.locator('#shots .nas-photo-link').first();
+  assert.match(await nasLink.getAttribute('href'),/^https:\/\/demo-nas.example\/\?launchApp=SYNO.Foto.AppInstance#\/shared_space\/timeline\/item\/1$/);
+  assert.equal(await nasLink.getAttribute('target'),'_blank');
+
   await page.locator('#shots input[type=checkbox]').first().uncheck();
   await page.waitForFunction(()=>document.querySelectorAll('#photo-track button').length===5);
   await page.locator('[data-gallery-filter="excluded"]').click();
@@ -101,6 +105,13 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.screenshot({path:path.join(values.output,'gallery-desktop.png'),fullPage:true});
   await page.locator('#panel-photos [data-go="edit"]').click();
   assert.equal(await page.locator('#timeline-scroll').isVisible(),true);
+  await page.locator('#fullscreen-preview').click();
+  await page.waitForFunction(()=>document.fullscreenElement?.id==='preview-monitor'||document.getElementById('preview-monitor').classList.contains('is-expanded'));
+  assert.equal(await page.locator('#fullscreen-preview').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#fullscreen-play').isVisible(),true);
+  await page.locator('#fullscreen-preview').click();
+  await page.waitForFunction(()=>!document.fullscreenElement&&!document.getElementById('preview-monitor').classList.contains('is-expanded'));
+
   await page.waitForLoadState('networkidle');
   const beforeChanges=requests.filter(r=>['items','image'].includes(r.operation.kind)).length;
   await page.locator('[data-step="photos"]').click();

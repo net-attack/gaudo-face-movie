@@ -168,6 +168,11 @@ function renderGallery(){
         const name=document.createElement('small');name.textContent=photo.name;name.title=photo.name;
         const date=document.createElement('small');date.textContent=photo.taken?new Date(photo.taken).toLocaleDateString('en',{day:'numeric',month:'short'}):'Date unknown';
         card.append(label,name,date);
+        if(photo.file?.synologyUrl){
+          const link=document.createElement('a');link.className='nas-photo-link';link.textContent='Show in Synology Photos';
+          link.href=photo.file.synologyUrl;link.target='_blank';link.rel='noopener noreferrer';
+          link.setAttribute('aria-label','Show '+photo.name+' in Synology Photos');card.append(link);
+        }
         if(photo.policy&&photo.policy!=='auto'){
           const reset=document.createElement('button');reset.type='button';reset.className='reset-photo';reset.textContent='Use suggestion';reset.onclick=()=>{photo.policy='auto';update(pool,suggested(pool));};card.append(reset);
         }

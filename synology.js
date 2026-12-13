@@ -1,3 +1,4 @@
+import {nasPhotoUrl} from "./nas-links.mjs";
 import {reportTask,finishTask,showStatus} from "./activity.js";
 import {setConnectionState,showStep} from "./workflow.js";
 import {cachedValue,groupKey,registerGroup,trimCache} from "./library-cache.mjs";
@@ -295,6 +296,7 @@ export function setupImport(loadPhotos, debug) {
       }
       current();if(!blob)continue;
       const file=new File([blob],item.filename||'Photo '+item.id);
+      file.synologyUrl=nasPhotoUrl(nas,team,item.id);
       file.taken=item.taken;file.storyId=JSON.stringify([group,item.id,thumb?.cache_key]);file.cacheGroup=group;file.cacheKey=JSON.stringify([item.id,thumb?.cache_key]);
       const sessionSid=sid;
       file.exportSources=(width,height)=>{
