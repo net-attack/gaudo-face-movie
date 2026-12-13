@@ -65,7 +65,7 @@ Windows binary provider and source/build information: https://www.gyan.dev/ffmpe
 ''', encoding='utf-8')
 if windows:
     archive = output/f'{stage.name}-portable.zip'
-    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
         for path in stage.rglob('*'):
             if path.is_file():
                 z.write(path, path.relative_to(output))
