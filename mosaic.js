@@ -12,7 +12,23 @@ let targetRows=[],uploadedTarget=null,targetVersion=0,targetLimit=48,targetEpoch
 let sourcesLoading=false;
 let context,rows=[],features=new Map(),excluded=new Set(),plan,targetBitmap,worker,controller,downloadUrl,urls=[],limit=48;
 const mode=()=>$('project-mode').value;
-function clearPreview(){clearMosaicView();plan=null;$('mosaic-download').hidden=true;$('mosaic-save').disabled=true;$('mosaic-preview').dataset.ready='false';}
+function renderQuality(quality){
+ const chart=$('mosaic-quality-chart'),svg=$('mosaic-quality-plot');
+ const history=(quality?.history||[]).filter(Number.isFinite);chart.hidden=!history.length;if(!history.length)return;
+ const target=Math.max(0,Math.min(100,Number(quality.threshold)||0)),first=history[0],last=history.at(-1),passes=history.length-1;
+ const low=Math.max(0,Math.floor((Math.min(...history,target)-2)/5)*5),high=Math.min(100,Math.ceil((Math.max(...history,target)+2)/5)*5),range=Math.max(5,high-low);
+ const x=i=>52+i/Math.max(1,passes)*566,y=value=>180-(value-low)/range*154;
+ const text=(px,py,value,anchor='end')=>`<text x="${px}" y="${py}" text-anchor="${anchor}">${value}</text>`;
+ let content='<title>Best estimated mosaic similarity over optimization passes</title>';
+ for(let tick=0;tick<=4;tick++){const value=low+range*tick/4,py=y(value);content+=`<line class="quality-grid" x1="52" x2="618" y1="${py}" y2="${py}"/>`+text(43,py+4,value.toFixed(value%1?1:0)+'%');}
+ content+=`<line class="quality-goal" x1="52" x2="618" y1="${y(target)}" y2="${y(target)}"/>`;
+ content+=`<path class="quality-line" d="${history.map((v,i)=>(i?'L':'M')+x(i).toFixed(2)+','+y(v).toFixed(2)).join(' ')}"/>`;
+ history.forEach((v,i)=>{content+=`<circle class="quality-point" cx="${x(i)}" cy="${y(v)}" r="${i===passes?4:2.5}"><title>Pass ${i}: ${v.toFixed(2)}% similarity</title></circle>`;});
+ content+=text(52,202,'0','middle')+(passes?text(618,202,String(passes),'middle'):'')+text(335,218,'Optimization pass','middle')+text(618,16,'Goal '+target+'%');
+ svg.innerHTML=content;svg.setAttribute('aria-label',`Similarity improved from ${first.toFixed(2)}% to ${last.toFixed(2)}% over ${passes} passes; goal ${target}%.`);svg.dataset.points=history.length;
+ $('mosaic-quality-gain').textContent=last.toFixed(2)+'% · +'+(last-first).toFixed(2)+' percentage points';
+}
+function clearPreview(){renderQuality(null);clearMosaicView();plan=null;$('mosaic-download').hidden=true;$('mosaic-save').disabled=true;$('mosaic-preview').dataset.ready='false';}
 function release(){targetVersion++;closeTargetPicker();worker?.terminate();worker=null;controller?.abort();targetBitmap?.close();targetBitmap=null;for(const url of urls)URL.revokeObjectURL(url);urls=[];if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}clearPreview();}
 function pool(){return rows.filter(row=>!excluded.has(row.id)&&(uploadedTarget||!$('mosaic-exclude-target').checked||row.id!==Number($('mosaic-target').value)));}
 function updateCounts(){const available=pool().length;if(mode()==='mosaic')$('preview-count').textContent=plan?plan.tiles.length.toLocaleString('en')+' tiles':'No mosaic yet';$('mosaic-source-count').textContent=available.toLocaleString('en')+' source photos · originals used for export';$('mosaic-generate').disabled=sourcesLoading||!features.size||!available||!targetBitmap;}
@@ -112,7 +128,7 @@ async function generate(){
  const controls=[...$('mosaic-editor').querySelectorAll('input,select,button')].filter(control=>control.id!=='mosaic-stop').map(control=>[control,control.disabled]);for(const [control] of controls)control.disabled=true;
  const stop=$('mosaic-stop');stop.hidden=false;stop.textContent='Cancel initial matching';stop.onclick=()=>controller.abort();
  let pendingPreview,previewDrawing,liveFailure;
- const live=next=>{pendingPreview=next;if(previewDrawing)return;previewDrawing=(async()=>{while(pendingPreview){const current=pendingPreview;pendingPreview=null;await drawPreview(current,signal);$('mosaic-preview').dataset.live='true';$('mosaic-result').textContent=current.tiles.length.toLocaleString('en')+' tiles · best '+current.quality.similarity.toFixed(1)+'% / '+current.quality.threshold+'% target · '+current.quality.iterations+' passes · refining…';}})().catch(error=>{liveFailure=error;}).finally(()=>{previewDrawing=null;});};
+ const live=next=>{renderQuality(next.quality);pendingPreview=next;if(previewDrawing)return;previewDrawing=(async()=>{while(pendingPreview){const current=pendingPreview;pendingPreview=null;await drawPreview(current,signal);$('mosaic-preview').dataset.live='true';$('mosaic-result').textContent=current.tiles.length.toLocaleString('en')+' tiles · best '+current.quality.similarity.toFixed(1)+'% / '+current.quality.threshold+'% target · '+current.quality.iterations+' passes · refining…';}})().catch(error=>{liveFailure=error;}).finally(()=>{previewDrawing=null;});};
  try{
   const selected=pool().filter(row=>features.has(row.id));if(!selected.length)throw Error('Choose at least one source photo besides the target.');
   reportTask('mosaic','Loading target portrait original',null,null,{priority:70});
@@ -130,7 +146,7 @@ async function generate(){
    worker.onmessage=event=>{const message=event.data;if(message.preview){latest=message.preview;stop.textContent='Stop & keep result';live(latest);}if(message.progress)reportTask('mosaic',message.progress.stage||'Matching mosaic photos',message.progress.value,message.progress.total,{priority:70});if(message.error){signal.removeEventListener('abort',abort);reject(Error(message.error));}if(message.plan){signal.removeEventListener('abort',abort);resolve(message.plan);}};worker.onerror=()=>reject(Error('Mosaic planning failed. Try fewer tiles.'));
    worker.postMessage({image:canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),pool:selected.map(row=>({id:row.id,feature:features.get(row.id)})),options});
   });
-  signal.throwIfAborted();pendingPreview=null;if(previewDrawing)await previewDrawing;if(liveFailure)throw liveFailure;await drawPreview(plan,signal);
+  renderQuality(plan.quality);signal.throwIfAborted();pendingPreview=null;if(previewDrawing)await previewDrawing;if(liveFailure)throw liveFailure;await drawPreview(plan,signal);
   const sourceContext=context,sourceRows=new Map(rows.map(row=>[row.id,row]));
   setMosaicView(plan,$('mosaic-preview'),async(id,level,required,signal)=>{
     const row=sourceRows.get(id);if(!row)throw Error('Mosaic source no longer available.');
