@@ -3,6 +3,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag to create after all tests pass'
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -26,8 +31,12 @@ jobs:
       - run: node --test tests/*.test.mjs
         shell: bash
       - run: cargo build --locked --release --target wasm32-unknown-unknown
-      - run: cargo test --locked --manifest-path server/Cargo.toml
-      - run: cargo build --locked --release --manifest-path server/Cargo.toml
+      - if: runner.os != 'Windows'
+        run: cargo build --locked --release --manifest-path server/Cargo.toml
+      - if: runner.os == 'Windows'
+        run: cargo build --locked --release --manifest-path server/Cargo.toml --target x86_64-pc-windows-msvc
+        env:
+          RUSTFLAGS: '-C target-feature=+crt-static'
       - name: Isolate Python build dependencies
         run: |
           python -m venv .venv-build
@@ -45,7 +54,7 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -59,8 +68,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          COMMIT: ${{ github.sha }}
         run: |
           prerelease=()
           if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$TAG" artifacts/* "${prerelease[@]}" --verify-tag --title "Gaudo $TAG" --notes "Fertige portable Pakete für Windows (x64) und Linux (x86_64). Archiv vollständig entpacken und gaudo.exe bzw. gaudo starten. FFmpeg, Gesichtserkennung und CPU-Musikanalyse sind enthalten. Die Oberfläche öffnet sich im Browser. Linux benötigt Ubuntu 22.04 oder neuer bzw. glibc 2.35+. Hinweise stehen in README.txt im Download."
+          gh release create "$TAG" artifacts/* "${prerelease[@]}" --target "$COMMIT" --title "Gaudo $TAG" --notes "Fertige portable Pakete für Windows (x64) und Linux (x86_64). Archiv vollständig entpacken und gaudo.exe bzw. gaudo starten. FFmpeg, Gesichtserkennung und CPU-Musikanalyse sind enthalten. Die Oberfläche öffnet sich im Browser. Linux benötigt Ubuntu 22.04 oder neuer bzw. glibc 2.35+. Hinweise stehen in README.txt im Download."

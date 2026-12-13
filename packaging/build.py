@@ -20,7 +20,14 @@ stage = output/f'gaudo-{platform}'
 if stage.exists():
     shutil.rmtree(stage)
 stage.mkdir(parents=True)
-shutil.copy2(ROOT/f'server/target/release/gaudo{ext}', stage/f'gaudo{ext}')
+target = 'x86_64-pc-windows-msvc/release' if windows else 'release'
+shutil.copy2(ROOT/f'server/target/{target}/gaudo{ext}', stage/f'gaudo{ext}')
+if windows:
+    import pefile
+    binary = pefile.PE(str(stage/'gaudo.exe'))
+    imports = [entry.dll.decode().lower() for entry in binary.DIRECTORY_ENTRY_IMPORT]
+    assert not any(dll.startswith(('vcruntime', 'msvcp')) for dll in imports), imports
+    binary.close()
 shutil.copytree(ROOT/'dist/gaudo-analyzer', stage/'runtime')
 import imageio_ffmpeg
 ffmpeg = stage/f'runtime/ffmpeg{ext}'
