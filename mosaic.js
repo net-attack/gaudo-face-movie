@@ -87,6 +87,7 @@ export async function prepareMosaic(data){
  targetRows=(data.allRows||rows).filter(row=>!isRawPhoto(row));
  if(!uploadedTarget&&!targetRows.some(row=>String(row.id)===$('mosaic-target').value))$('mosaic-target').value=mosaicTargets(targetRows,{sort:'newest'})[0]?.id||'';
  $('mosaic-tiles').value=Math.min(30000,Math.max(800,rows.length*2));
+ $('mosaic-max-tiles').value=Math.min(30000,Math.max(16000,rows.length*4));
  $('mosaic-source-count').textContent='Analyzing photo colors and details …';
  renderSources();await changeTarget();
  let reused=0,analyzed=0;
@@ -95,9 +96,9 @@ export async function prepareMosaic(data){
    data.signal.throwIfAborted();reportTask('mosaic','Opening mosaic sources · '+offset.toLocaleString('en')+' / '+rows.length.toLocaleString('en')+' · '+reused.toLocaleString('en')+' cached · '+analyzed.toLocaleString('en')+' new',offset,rows.length,{priority:70});
    await Promise.all(rows.slice(offset,offset+4).map(async row=>{
     let computed=false;
-    const feature=await cachedValue(data.group,'mosaic-feature-v1',JSON.stringify([row.id,row.additional?.thumbnail?.cache_key]),async()=>{
+    const feature=await cachedValue(data.group,'mosaic-feature-v2',JSON.stringify([row.id,row.additional?.thumbnail?.cache_key]),async()=>{
      computed=true;const blob=await data.library.previewAny(row);if(!blob)return;
-     const bitmap=await createImageBitmap(blob);try{const canvas=document.createElement('canvas');canvas.width=canvas.height=12;canvas.getContext('2d').drawImage(bitmap,0,0,12,12);const rgba=canvas.getContext('2d').getImageData(0,0,12,12).data,pixels=new Uint8Array(12*12*3);for(let i=0;i<144;i++)pixels.set(rgba.slice(i*4,i*4+3),i*3);return {pixels,aspect:bitmap.width/bitmap.height};}finally{bitmap.close();}
+     const bitmap=await createImageBitmap(blob);try{const canvas=document.createElement('canvas');canvas.width=canvas.height=24;canvas.getContext('2d').drawImage(bitmap,0,0,24,24);const rgba=canvas.getContext('2d').getImageData(0,0,24,24).data,pixels=new Uint8Array(24*24*3);for(let i=0;i<576;i++)pixels.set(rgba.slice(i*4,i*4+3),i*3);return {pixels,aspect:bitmap.width/bitmap.height};}finally{bitmap.close();}
     });if(feature){preparedFeatures.set(row.id,feature);if(computed)analyzed++;else reused++;}
    }));
   }
@@ -115,12 +116,12 @@ async function generate(){
   const targetOriginal=await originalBitmap(uploadedTarget||{storyId:JSON.stringify([context.group,targetRow.id,targetRow.additional?.thumbnail?.cache_key]),loadOriginal:()=>context.request({kind:'original',id:targetRow.id},true,signal)},signal);
   const aspect=targetOriginal.width/targetOriginal.height;
   const dimensions=mosaicDimensions(aspect,Number($('mosaic-size').value));
-  const canvas=document.createElement('canvas'),s=Math.min(1,512/Math.max(targetOriginal.width,targetOriginal.height));canvas.width=Math.round(targetOriginal.width*s);canvas.height=Math.round(targetOriginal.height*s);canvas.getContext('2d').drawImage(targetOriginal,0,0,canvas.width,canvas.height);targetOriginal.close();
-  const options={...dimensions,count:Number($('mosaic-tiles').value),layout:$('mosaic-layout').value,gap:Number($('mosaic-gap').value),useAll:$('mosaic-use-all').checked};
+  const canvas=document.createElement('canvas'),s=Math.min(1,2048/Math.max(targetOriginal.width,targetOriginal.height));canvas.width=Math.round(targetOriginal.width*s);canvas.height=Math.round(targetOriginal.height*s);canvas.getContext('2d').drawImage(targetOriginal,0,0,canvas.width,canvas.height);targetOriginal.close();
+  const options={...dimensions,count:Number($('mosaic-tiles').value),layout:$('mosaic-layout').value,gap:Number($('mosaic-gap').value),useAll:$('mosaic-use-all').checked,adaptive:$('mosaic-adaptive').checked,quality:Number($('mosaic-quality').value),maxTiles:Number($('mosaic-max-tiles').value)};
   worker=new Worker('/mosaic-worker.js',{type:'module'});
   plan=await new Promise((resolve,reject)=>{
    const abort=()=>{worker?.terminate();reject(new DOMException('Canceled','AbortError'));};signal.addEventListener('abort',abort,{once:true});
-   worker.onmessage=event=>{const message=event.data;if(message.progress)reportTask('mosaic','Matching mosaic photos',message.progress.value,message.progress.total,{priority:70});if(message.error){signal.removeEventListener('abort',abort);reject(Error(message.error));}if(message.plan){signal.removeEventListener('abort',abort);resolve(message.plan);}};worker.onerror=()=>reject(Error('Mosaic planning failed. Try fewer tiles.'));
+   worker.onmessage=event=>{const message=event.data;if(message.progress)reportTask('mosaic',message.progress.stage||'Matching mosaic photos',message.progress.value,message.progress.total,{priority:70});if(message.error){signal.removeEventListener('abort',abort);reject(Error(message.error));}if(message.plan){signal.removeEventListener('abort',abort);resolve(message.plan);}};worker.onerror=()=>reject(Error('Mosaic planning failed. Try fewer tiles.'));
    worker.postMessage({image:canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),pool:selected.map(row=>({id:row.id,feature:features.get(row.id)})),options});
   });
   signal.throwIfAborted();await drawPreview(plan,signal);
@@ -140,7 +141,7 @@ async function generate(){
     return {bitmap,originalLong};
   },id=>features.get(id)?.aspect||1);
 $('mosaic-save').disabled=false;$('mosaic-preview').dataset.ready='true';$('fullscreen-preview').disabled=false;
-  $('mosaic-result').textContent=plan.tiles.length.toLocaleString('en')+' tiles · '+plan.used.toLocaleString('en')+' different photos · '+plan.width.toLocaleString('en')+' × '+plan.height.toLocaleString('en')+' export pixels';showStatus('Mosaic preview ready · '+plan.tiles.length.toLocaleString('en')+' tiles. Export will use NAS originals.');
+  $('mosaic-result').textContent=plan.tiles.length.toLocaleString('en')+' tiles · '+plan.used.toLocaleString('en')+' different photos · '+plan.width.toLocaleString('en')+' × '+plan.height.toLocaleString('en')+' export pixels · '+plan.quality.similarity.toFixed(1)+'% estimated similarity · '+plan.quality.iterations+' refinement passes'+(plan.quality.met?'':' · '+plan.quality.reason+'. Try more source photos or a higher tile limit.');showStatus('Mosaic preview ready · '+plan.tiles.length.toLocaleString('en')+' tiles. Export will use NAS originals.');
  }catch(error){if(error.name!=='AbortError')showStatus(error.message,{error:true});}
  finally{worker?.terminate();worker=null;finishTask('mosaic');updateCounts();}
 }
@@ -178,7 +179,7 @@ async function save(){
 }
 $('mosaic-generate').onclick=generate;$('mosaic-save').onclick=save;$('mosaic-target').onchange=changeTarget;
 $('mosaic-more').onclick=()=>{limit+=48;renderSources();};
-for(const id of ['mosaic-layout','mosaic-size','mosaic-tiles','mosaic-gap','mosaic-use-all','mosaic-exclude-target'])$(id).onchange=invalidate;
+for(const id of ['mosaic-layout','mosaic-size','mosaic-tiles','mosaic-gap','mosaic-use-all','mosaic-exclude-target','mosaic-quality','mosaic-max-tiles','mosaic-adaptive'])$(id).onchange=invalidate;
 function switchMode(){
  controller?.abort();worker?.terminate();document.body.dataset.project=mode();
  document.querySelector('.preview-heading h2').textContent=mode()==='mosaic'?'Your mosaic preview':'Your film preview';document.querySelector('.workspace-bar strong').textContent=mode()==='mosaic'?'New face mosaic':'New face movie';

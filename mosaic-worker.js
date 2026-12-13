@@ -1,5 +1,5 @@
 import {planMosaic} from './mosaic-plan.mjs';
 onmessage=event=>{
- try{const {image,pool,options}=event.data;const plan=planMosaic(image,pool,options,(value,total)=>postMessage({progress:{value,total}}));postMessage({plan});}
+ try{const {image,pool,options}=event.data;const plan=planMosaic(image,pool,options,(value,total,stage)=>postMessage({progress:{value,total,stage}}));postMessage({plan});}
  catch(error){postMessage({error:error.message});}
 };

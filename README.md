@@ -147,3 +147,5 @@ In mosaic fullscreen, use the mouse wheel, pinch gesture, +/− buttons, or keyb
 Camera RAW photos (including RAF, NEF, CR2/CR3, ARW and DNG) are excluded from video, mosaic sources and target selection before preview/original requests. RAW targets cannot be uploaded. The NAS proxy also rejects declared RAW attachments before downloading their body. Cached RAW metadata can remain in the catalog but is never used as a project image.
 
 Appearance can be set to **Light**, **Dark** or **Auto** in the studio header. Auto follows your operating system; your choice is saved on this device.
+
+Mosaic matching uses spatial color and edge descriptors, then subdivides poorly matched regions in up to eight refinement passes. Configure the similarity target and maximum tiles (up to 30,000). Similarity is an estimated color/structure score, not identity confidence; a restricted color palette may prevent reaching the target. Source analysis is cached independently of the portrait and layout.

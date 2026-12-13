@@ -1,6 +1,7 @@
 Gaudo now includes Face Mosaic alongside Face Movie.
 
 - Build a target portrait entirely from a Synology person's photos, using a regular grid or mixed-size collage. No target overlay is added.
+- Adaptively refine poorly matched mosaic regions using cropped spatial color features and luminance edges. Configure an estimated similarity target and tile limit; report when source photos cannot achieve the target.
 - Export mosaics from NAS originals as HEIC or JPEG, with a configurable file-size limit that defaults to 30 MB. The imaging runtime is bundled.
 - Choose an adaptive highlight recommendation (Compact, Balanced or Detailed), a custom photo count, or all photos. Remove the old fixed shortlist and short-film duration limits.
 - Set minimum original dimensions or reject face upscaling for video exports.

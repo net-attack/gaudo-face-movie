@@ -1,22 +1,46 @@
 // Pure photo-only mosaic geometry and feature matching, shared with the planning worker.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function pixel(image,x,y){const i=(clamp(Math.floor(y*image.height),0,image.height-1)*image.width+clamp(Math.floor(x*image.width),0,image.width-1))*4;return [image.data[i],image.data[i+1],image.data[i+2]];}
+const GRID=5;
 function descriptor(image,rect,width,height){
- const values=[];for(let y=0;y<3;y++)for(let x=0;x<3;x++)values.push(...pixel(image,(rect.x+(x+.5)*rect.w/3)/width,(rect.y+(y+.5)*rect.h/3)/height));
- const mean=[0,1,2].map(c=>values.filter((_,i)=>i%3===c).reduce((a,b)=>a+b,0)/9);
- const variance=values.reduce((sum,v,i)=>sum+(v-mean[i%3])**2,0)/27;
- return {values,mean,variance};
+ const values=[];
+ for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
+  const color=[0,0,0];for(let sy=0;sy<2;sy++)for(let sx=0;sx<2;sx++){
+   const sample=pixel(image,(rect.x+(x+(sx+.5)/2)*rect.w/GRID)/width,(rect.y+(y+(sy+.5)/2)*rect.h/GRID)/height);for(let c=0;c<3;c++)color[c]+=sample[c]/4;
+  }values.push(...color);
+ }
+ const mean=[0,1,2].map(c=>values.reduce((sum,v,i)=>sum+(i%3===c?v:0),0)/(GRID*GRID));
+ const variance=values.reduce((sum,v,i)=>sum+(v-mean[i%3])**2,0)/values.length;
+ return {values,mean,variance,signature:spatialSignature(values)};
 }
 function cropped(feature,aspect){
- const sourceAspect=feature.aspect||1,cw=Math.min(1,aspect/sourceAspect),ch=Math.min(1,sourceAspect/aspect),values=[];
- for(let y=0;y<3;y++)for(let x=0;x<3;x++){
-  const px=clamp(Math.floor(((1-cw)/2+(x+.5)/3*cw)*12),0,11),py=clamp(Math.floor(((1-ch)/2+(y+.5)/3*ch)*12),0,11),i=(py*12+px)*3;
-  values.push(feature.pixels[i],feature.pixels[i+1],feature.pixels[i+2]);
+ const side=Math.round(Math.sqrt(feature.pixels.length/3)),sourceAspect=feature.aspect||1,cw=Math.min(1,aspect/sourceAspect),ch=Math.min(1,sourceAspect/aspect),values=[];
+ for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
+  const color=[0,0,0];for(let sy=0;sy<2;sy++)for(let sx=0;sx<2;sx++){
+   const px=clamp(Math.floor(((1-cw)/2+(x+(sx+.5)/2)/GRID*cw)*side),0,side-1),py=clamp(Math.floor(((1-ch)/2+(y+(sy+.5)/2)/GRID*ch)*side),0,side-1),i=(py*side+px)*3;
+   for(let c=0;c<3;c++)color[c]+=feature.pixels[i+c]/4;
+  }values.push(...color);
  }
  return values;
 }
+function spatialSignature(values){
+ const result=[];
+ for(const [x0,y0,x1,y1] of [[0,0,2,2],[3,0,5,2],[0,3,2,5],[3,3,5,5]]){
+  let sum=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*GRID+x)*3;sum+=.2126*values[i]+.7152*values[i+1]+.0722*values[i+2];}result.push(sum/4);
+ }return result;
+}
+function signatureDistance(a,b){let sum=0;for(let i=0;i<a.length;i++)sum+=(a[i]-b[i])**2;return sum/a.length;}
 function meanDistance(a,b){return .25*(a[0]-b[0])**2+.55*(a[1]-b[1])**2+.2*(a[2]-b[2])**2;}
-function detailDistance(a,b){let sum=0;for(let i=0;i<27;i++)sum+=(a[i]-b[i])**2;return sum/27;}
+function detailDistance(a,b){
+ let color=0,edges=0;
+ const light=(v,i)=>.2126*v[i]+.7152*v[i+1]+.0722*v[i+2];
+ for(let i=0;i<a.length;i++)color+=(a[i]-b[i])**2;
+ for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
+  const i=(y*GRID+x)*3;
+  for(const step of [x+1<GRID?3:0,y+1<GRID?GRID*3:0])if(step)edges+=((light(a,i+step)-light(a,i))-(light(b,i+step)-light(b,i)))**2;
+ }
+ return color/a.length+.3*edges/(2*GRID*(GRID-1));
+}
 export function mosaicDimensions(aspect,longEdge){
  if(!(aspect>0)||!Number.isFinite(aspect)||!Number.isFinite(longEdge)||longEdge<512||longEdge>16000)throw Error('Choose a mosaic size from 512 to 16,000 pixels.');
  let width=aspect>=1?longEdge:Math.round(longEdge*aspect),height=aspect>=1?Math.round(longEdge/aspect):longEdge;
@@ -29,7 +53,7 @@ export function mosaicLayout(image,{width,height,count,layout='grid',gap=0}){
  let cells=[];
  if(layout==='grid'){
   const cols=Math.max(1,Math.round(Math.sqrt(count*width/height))),rows=Math.ceil(count/cols);
-  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){const left=Math.round(x*width/cols),top=Math.round(y*height/rows);cells.push({x:left,y:top,w:Math.round((x+1)*width/cols)-left,h:Math.round((y+1)*height/rows)-top});}
+  for(let y=0;y<rows;y++){const rowCols=Math.min(cols,count-y*cols);for(let x=0;x<rowCols;x++){const left=Math.round(x*width/rowCols),top=Math.round(y*height/rows);cells.push({x:left,y:top,w:Math.round((x+1)*width/rowCols)-left,h:Math.round((y+1)*height/rows)-top});}}
  }else{
   const heap=[];let serial=0;
   const push=rect=>{const feature=descriptor(image,rect,width,height),node={...rect,priority:rect.w*rect.h*(1+feature.variance/4000),serial:serial++};let i=heap.length;heap.push(node);while(i>0){const parent=(i-1)>>1;if(heap[parent].priority>=node.priority)break;heap[i]=heap[parent];i=parent;}heap[i]=node;};
@@ -46,23 +70,24 @@ export function mosaicLayout(image,{width,height,count,layout='grid',gap=0}){
  }
  return cells.map(cell=>{const effective=Math.min(gap,cell.w-1,cell.h-1),inset=Math.floor(effective/2);return {x:cell.x+inset,y:cell.y+inset,w:Math.max(1,cell.w-effective),h:Math.max(1,cell.h-effective)};});
 }
-export function planMosaic(image,pool,options,progress=()=>{}){
+function initialMosaic(image,pool,options,progress=()=>{}){
  if(!pool.length)throw Error('Choose at least one source photo.');
  if(options.useAll&&pool.length>30000)throw Error('Choose at most 30,000 source photos when using every photo at least once.');
  const requested=options.useAll?Math.max(options.count,pool.length):options.count;
  const cells=mosaicLayout(image,{...options,count:Math.min(30000,requested)}).map(rect=>({...rect,feature:descriptor(image,rect,options.width,options.height)}));
- const photos=pool.map(photo=>({...photo,mean:[0,1,2].map(c=>photo.feature.pixels.reduce((sum,v,i)=>sum+(i%3===c?v:0),0)/144),uses:0}));
+ const photos=pool.map(photo=>({...photo,mean:[0,1,2].map(c=>photo.feature.pixels.reduce((sum,v,i)=>sum+(i%3===c?v:0),0)/(photo.feature.pixels.length/3)),uses:0,penalty:0}));
+ for(const photo of photos)photo.signature=spatialSignature(cropped(photo.feature,photo.feature.aspect||1));
  const assigned=new Map(),cache=new Map();
  if(options.useAll){
   // Place every source at least once, in its closest still-available part of the target.
   for(let p=0;p<photos.length;p++){
    const photo=photos[p],choices=[];let best=-1,score=Infinity;
    for(let i=0;i<cells.length;i++){
-    if(assigned.has(i))continue;const value=meanDistance(photo.mean,cells[i].feature.mean);
+    if(assigned.has(i))continue;const value=meanDistance(photo.mean,cells[i].feature.mean)+.5*signatureDistance(photo.signature,cells[i].feature.signature);
     if(choices.length<16||value<choices.at(-1).value){choices.push({i,value});choices.sort((a,b)=>a.value-b.value);if(choices.length>16)choices.pop();}
    }
    for(const choice of choices){const cell=cells[choice.i],bucket=Math.round(cell.w/cell.h*20),key=p+':'+bucket;if(!cache.has(key))cache.set(key,cropped(photo.feature,bucket/20));const value=detailDistance(cell.feature.values,cache.get(key));if(value<score){score=value;best=choice.i;}}
-   if(best>=0){assigned.set(best,p);photo.uses++;}
+   if(best>=0){assigned.set(best,p);photo.uses++;photo.penalty=Math.log1p(photo.uses)*12;}
    if(p%64===0)progress(p,photos.length+cells.length);
   }
  }
@@ -70,20 +95,64 @@ export function planMosaic(image,pool,options,progress=()=>{}){
   if(assigned.has(i))continue;
   const cell=cells[i],shortlist=[];
   for(let p=0;p<photos.length;p++){
-   const photo=photos[p],score=meanDistance(photo.mean,cell.feature.mean)+photo.uses*180;
+   const photo=photos[p],score=meanDistance(photo.mean,cell.feature.mean)+.5*signatureDistance(photo.signature,cell.feature.signature)+photo.penalty;
    if(shortlist.length<24||score<shortlist.at(-1).score){shortlist.push({p,score});shortlist.sort((a,b)=>a.score-b.score);if(shortlist.length>24)shortlist.pop();}
   }
   let best=shortlist[0].p,score=Infinity;
   for(const entry of shortlist){
    const photo=photos[entry.p],bucket=Math.round(cell.w/cell.h*20),key=entry.p+':'+bucket;
    if(!cache.has(key))cache.set(key,cropped(photo.feature,bucket/20));
-   const value=detailDistance(cell.feature.values,cache.get(key))+photo.uses*180;
+   const value=detailDistance(cell.feature.values,cache.get(key))+photo.penalty;
    if(value<score){score=value;best=entry.p;}
   }
-  assigned.set(i,best);photos[best].uses++;
+  assigned.set(i,best);photos[best].uses++;photos[best].penalty=Math.log1p(photos[best].uses)*12;
   if(i%64===0)progress(photos.length+i,photos.length+cells.length);
  }
  const tiles=cells.map((cell,i)=>({x:cell.x,y:cell.y,w:cell.w,h:cell.h,source:photos[assigned.get(i)].id}));
  progress(photos.length+cells.length,photos.length+cells.length);
  return {width:options.width,height:options.height,tiles,used:new Set(tiles.map(tile=>tile.source)).size};
+}
+
+// Refine only poorly matched regions, evaluating actual cropped photo features after each pass.
+export function planMosaic(image,pool,options,progress=()=>{}){
+ const budget=clamp(Math.floor(Number(options.maxTiles)||16000),1,30000);
+ if(options.adaptive!==false){if(options.useAll&&pool.length>budget)throw Error('Increase maximum adaptive tiles to include every selected source photo.');options={...options,count:Math.min(options.count,budget)};}
+ const initial=initialMosaic(image,pool,options,(value,total)=>progress(value,total,'Initial photo matching'));
+ const byId=new Map(pool.map(photo=>[photo.id,photo])),cache=new Map();
+ const photos=pool.map(photo=>({...photo,mean:[0,1,2].map(c=>photo.feature.pixels.reduce((sum,v,i)=>sum+(i%3===c?v:0),0)/(photo.feature.pixels.length/3))}));
+ for(const photo of photos)photo.signature=spatialSignature(cropped(photo.feature,photo.feature.aspect||1));
+ const values=(photo,rect)=>{const bucket=Math.max(1,Math.round(rect.w/rect.h*40)),key=photo.id+':'+bucket;if(!cache.has(key))cache.set(key,cropped(photo.feature,bucket/40));return cache.get(key);};
+ const evaluate=tile=>{const target=descriptor(image,tile,initial.width,initial.height),actual=values(byId.get(tile.source),tile);return {...tile,target,error:detailDistance(target.values,actual)};};
+ let tiles=initial.tiles.map(evaluate);
+ const similarity=()=>100*(1-Math.min(1,Math.sqrt(tiles.reduce((sum,t)=>sum+t.error*t.w*t.h,0)/tiles.reduce((sum,t)=>sum+t.w*t.h,0))/255));
+ const initialQuality=similarity(),desired=clamp(Number(options.quality)||85,50,99),maxTiles=clamp(Math.floor(Number(options.maxTiles)||16000),tiles.length,30000),history=[initialQuality];
+ const best=(rect)=>{
+  const target=descriptor(image,rect,initial.width,initial.height),shortlist=[];
+  for(const photo of photos){const score=meanDistance(photo.mean,target.mean)+.5*signatureDistance(photo.signature,target.signature);if(shortlist.length<32||score<shortlist.at(-1).score){shortlist.push({photo,score});shortlist.sort((a,b)=>a.score-b.score);if(shortlist.length>32)shortlist.pop();}}
+  let winner,score=Infinity;for(const {photo} of shortlist){const error=detailDistance(target.values,values(photo,rect));if(error<score){score=error;winner=photo;}}
+  return {...rect,source:winner.id,target,error:score};
+ };
+ let iterations=0,reason=initialQuality>=desired?'target reached':'refinement disabled';
+ if(options.adaptive!==false)for(let pass=0;pass<8&&similarity()<desired;pass++){
+  const remaining=Math.floor((maxTiles-tiles.length)/3);if(remaining<1){reason='tile limit reached';break;}
+  const candidates=tiles.filter(t=>t.w>=16&&t.h>=16).sort((a,b)=>b.error*b.w*b.h-a.error*a.w*a.h).slice(0,Math.min(remaining,Math.max(1,Math.ceil(tiles.length*.3))));
+  if(!candidates.length){reason='minimum tile size reached';break;}
+  const passQuality=similarity();
+  const replacements=new Map(),counts=new Map();for(const t of tiles)counts.set(t.source,(counts.get(t.source)||0)+1);
+  for(let i=0;i<candidates.length;i++){
+   const parent=candidates[i],left=Math.floor(parent.w/2),top=Math.floor(parent.h/2);
+   const children=[{x:parent.x,y:parent.y,w:left,h:top},{x:parent.x+left,y:parent.y,w:parent.w-left,h:top},{x:parent.x,y:parent.y+top,w:left,h:parent.h-top},{x:parent.x+left,y:parent.y+top,w:parent.w-left,h:parent.h-top}].map(best);
+   if(options.useAll&&counts.get(parent.source)===1&&!children.some(t=>t.source===parent.source)){
+    const source=byId.get(parent.source);let index=0,loss=Infinity;for(let c=0;c<children.length;c++){const t=children[c],error=detailDistance(t.target.values,values(source,t));if(error-t.error<loss){loss=error-t.error;index=c;}}
+    children[index]=evaluate({...children[index],source:parent.source});
+   }
+   const before=parent.error*parent.w*parent.h,after=children.reduce((sum,t)=>sum+t.error*t.w*t.h,0);
+   if(after<before*.999){replacements.set(parent,children);counts.set(parent.source,counts.get(parent.source)-1);for(const t of children)counts.set(t.source,(counts.get(t.source)||0)+1);}
+   if(i%32===0)progress(i,candidates.length,'Refining mosaic · pass '+(pass+1)+' · similarity '+passQuality.toFixed(1)+'%');
+  }
+  if(!replacements.size){reason='source-photo matching limit reached';break;}
+  tiles=tiles.flatMap(t=>replacements.get(t)||[t]);iterations++;history.push(similarity());if(similarity()<desired&&history.at(-1)-history.at(-2)<.03){reason='source-photo matching limit reached';break;}reason=similarity()>=desired?'target reached':'iteration limit reached';
+ }
+ const quality=similarity();progress(1,1,'Mosaic similarity '+quality.toFixed(1)+'%');
+ return {...initial,tiles:tiles.map(({target,error,...tile})=>tile),used:new Set(tiles.map(t=>t.source)).size,quality:{similarity:quality,initial:initialQuality,threshold:desired,iterations,history,reason,met:quality>=desired}};
 }

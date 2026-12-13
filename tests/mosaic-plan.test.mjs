@@ -22,3 +22,28 @@ test('Large mosaic dimensions respect the memory budget and gaps stay within cel
  for(const tile of mosaicLayout(image(64,64),{width:64,height:64,count:1000,layout:'grid',gap:8}))assert.ok(tile.x+tile.w<=64&&tile.y+tile.h<=64&&tile.w>0);
  assert.throws(()=>mosaicDimensions(0,10000));
 });
+test('Adaptive refinement improves a silhouette while preserving coverage and every source',()=>{
+ const target=image(80,80);for(let y=0;y<80;y++)for(let x=0;x<80;x++){const c=(x-40)**2+(y-40)**2<24**2?230:20;target.data.set([c,c,c,255],(y*80+x)*4);}
+ const pool=[{id:1,feature:feature([20,20,20])},{id:2,feature:feature([230,230,230])}];
+ const result=planMosaic(target,pool,{width:512,height:512,count:4,layout:'grid',gap:0,useAll:true,quality:97,maxTiles:1600});
+ assert.ok(result.quality.similarity>result.quality.initial+10);assert.ok(result.quality.iterations>0);assert.ok(result.tiles.length<=1600);
+ assert.equal(result.tiles.reduce((sum,t)=>sum+t.w*t.h,0),512*512);assert.equal(result.used,2);
+ for(let i=1;i<result.quality.history.length;i++)assert.ok(result.quality.history[i]>result.quality.history[i-1]);
+});
+test('Spatial structure distinguishes sources with identical average colors',()=>{
+ const target=image(60,60),left=feature([0,0,0]),right=feature([0,0,0]);
+ for(let y=0;y<60;y++)for(let x=0;x<60;x++)target.data.set(x<30?[240,240,240,255]:[10,10,10,255],(y*60+x)*4);
+ for(let y=0;y<12;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){left.pixels[(y*12+x)*3+c]=x<6?240:10;right.pixels[(y*12+x)*3+c]=x<6?10:240;}
+ const result=planMosaic(target,[...Array.from({length:48},(_,i)=>({id:i+10,feature:right})),{id:2,feature:left}],{width:512,height:512,count:1,layout:'grid',gap:0,adaptive:false});
+ assert.equal(result.tiles[0].source,2);assert.ok(result.quality.similarity>95);
+});
+test('Unreachable quality stops honestly at source limits without fabricating target pixels',()=>{
+ const target=image(20,20);target.data.fill(255);
+ const result=planMosaic(target,[{id:7,feature:feature([0,0,0])}],{width:512,height:512,count:4,layout:'grid',gap:0,quality:99,maxTiles:100});
+ assert.equal(result.quality.met,false);assert.equal(result.quality.reason,'source-photo matching limit reached');assert.ok(result.tiles.every(t=>t.source===7));
+});
+
+test('Tile budget is respected even when the requested starting grid is larger',()=>{
+ const result=planMosaic(image(20,20),[{id:1,feature:feature([0,0,0])}],{width:512,height:512,count:100,layout:'grid',gap:0,maxTiles:17});
+ assert.ok(result.tiles.length<=17);assert.equal(result.tiles.reduce((sum,t)=>sum+t.w*t.h,0),512*512);
+});
