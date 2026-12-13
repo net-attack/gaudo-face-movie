@@ -29,7 +29,7 @@ function renderQuality(quality){
  $('mosaic-quality-gain').textContent=last.toFixed(2)+'% · +'+(last-first).toFixed(2)+' percentage points';
 }
 function clearPreview(){renderQuality(null);clearMosaicView();plan=null;$('mosaic-download').hidden=true;$('mosaic-save').disabled=true;$('mosaic-preview').dataset.ready='false';}
-function release(){targetVersion++;closeTargetPicker();worker?.terminate();worker=null;controller?.abort();targetBitmap?.close();targetBitmap=null;for(const url of urls)URL.revokeObjectURL(url);urls=[];if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}clearPreview();}
+function release({keepPicker=false}={}){targetVersion++;if(!keepPicker)closeTargetPicker();worker?.terminate();worker=null;controller?.abort();targetBitmap?.close();targetBitmap=null;for(const url of urls)URL.revokeObjectURL(url);urls=[];if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}clearPreview();}
 function pool(){return rows.filter(row=>!excluded.has(row.id)&&(uploadedTarget||!$('mosaic-exclude-target').checked||row.id!==Number($('mosaic-target').value)));}
 function updateCounts(){const available=pool().length;if(mode()==='mosaic')$('preview-count').textContent=plan?plan.tiles.length.toLocaleString('en')+' tiles':'No mosaic yet';$('mosaic-source-count').textContent=available.toLocaleString('en')+' source photos · originals used for export';$('mosaic-generate').disabled=sourcesLoading||!features.size||!available||!targetBitmap;}
 function invalidate(){clearPreview();updateCounts();}
@@ -91,6 +91,7 @@ function renderTargetPicker(){
  grid.scrollTop=scroll;
 }
 export function setMosaicAlbum(data){context=data;targetRows=(data.allRows||data.rows||[]).filter(row=>!isRawPhoto(row));if($('mosaic-target-dialog').open)renderTargetPicker();}
+export function markMosaicLoading(){sourcesLoading=true;$('mosaic-generate').disabled=true;$('mosaic-save').disabled=true;}
 $('mosaic-browse-target').onclick=()=>{if(!targetRows.length){showStep('photos');showStatus('Choose a person in Photos first. Their album will open here as soon as the catalog is ready.');return;}$('mosaic-target-title').textContent=(context?.personName||'This person')+' · photo album';$('mosaic-target-dialog').showModal();targetLimit=48;renderTargetPicker();$('mosaic-target-search').focus();};
 $('mosaic-close-target').onclick=closeTargetPicker;$('mosaic-target-dialog').onclose=()=>{finishTask('mosaic-target-previews');targetEpoch++;targetObserver?.disconnect();for(const url of targetUrls)URL.revokeObjectURL(url);targetUrls=[];};
 let targetSearchTimer;
@@ -99,8 +100,9 @@ for(const id of ['mosaic-target-sort','mosaic-target-from','mosaic-target-to'])$
 $('mosaic-target-more').onclick=()=>{targetLimit+=48;renderTargetPicker();};
 $('mosaic-target-upload').onchange=()=>{const file=$('mosaic-target-upload').files?.[0];if(!file)return;if(isRawPhoto(file)){$('mosaic-target-upload').value='';showStatus('RAW files are not used. Choose a JPEG, PNG, HEIC, TIFF or WebP target portrait.',{error:true});return;}uploadedTarget=file;$('mosaic-target').value='';closeTargetPicker();changeTarget();};
 export async function prepareMosaic(data){
- const oldExcluded=context?.group===data.group?excluded:new Set();release();context=data;sourcesLoading=true;rows=data.rows.filter(row=>!isRawPhoto(row));excluded=oldExcluded;const preparedFeatures=new Map();features=preparedFeatures;limit=48;
+ const samePerson=context?.group===data.group,oldExcluded=samePerson?excluded:new Set();release({keepPicker:samePerson&&$('mosaic-target-dialog').open});context=data;sourcesLoading=true;rows=data.rows.filter(row=>!isRawPhoto(row));excluded=oldExcluded;const preparedFeatures=new Map();features=preparedFeatures;limit=48;
  targetRows=(data.allRows||rows).filter(row=>!isRawPhoto(row));
+ if($('mosaic-target-dialog').open)renderTargetPicker();
  if(!uploadedTarget&&!targetRows.some(row=>String(row.id)===$('mosaic-target').value))$('mosaic-target').value=mosaicTargets(targetRows,{sort:'newest'})[0]?.id||'';
  $('mosaic-tiles').value=Math.min(30000,Math.max(800,rows.length*2));
  $('mosaic-source-count').textContent='Analyzing photo colors and details …';
@@ -118,7 +120,7 @@ export async function prepareMosaic(data){
    }));
   }
   data.signal.throwIfAborted();if(context!==data)return;sourcesLoading=false;updateCounts();showStatus('Mosaic sources ready · '+reused.toLocaleString('en')+' cached · '+analyzed.toLocaleString('en')+' newly analyzed. Choose a target photo and generate a preview.');
- }finally{if(context===data){sourcesLoading=false;updateCounts();}finishTask('mosaic');}
+ }finally{if(context===data&&!data.signal.aborted){sourcesLoading=false;updateCounts();}finishTask('mosaic');}
 }
 async function generate(){
  if(!context||!targetBitmap)return;
@@ -205,8 +207,8 @@ for(const id of ['mosaic-layout','mosaic-size','mosaic-tiles','mosaic-gap','mosa
 function switchMode(){
  controller?.abort();worker?.terminate();document.body.dataset.project=mode();
  document.querySelector('.preview-heading h2').textContent=mode()==='mosaic'?'Your mosaic preview':'Your film preview';document.querySelector('.workspace-bar strong').textContent=mode()==='mosaic'?'New face mosaic':'New face movie';
- document.querySelector('button[data-step="edit"] strong').textContent=mode()==='mosaic'?'Shape your mosaic':'Shape your film';document.querySelector('button[data-step="edit"] small').textContent=mode()==='mosaic'?'Target portrait & layout':'Style, movement & music';document.title=mode()==='mosaic'?'Gaudo · Face Mosaic':'Gaudo · Face Movie';
- $('import').textContent=mode()==='mosaic'?'Prepare this person’s mosaic':'Prepare this person’s film';
+ document.querySelector('button[data-step="edit"] strong').textContent=mode()==='mosaic'?'Mosaic settings':'Film settings';document.querySelector('button[data-step="edit"] small').textContent=mode()==='mosaic'?'Target portrait & layout':'Style, movement & music';document.title=mode()==='mosaic'?'Gaudo · Face Mosaic':'Gaudo · Face Movie';
+ $('import').textContent='Retry loading photos';
  try{localStorage.setItem('gaudo.project',mode());}catch{}
  updateCounts();window.dispatchEvent(new Event('gaudo:projectchange'));document.getElementById('fullscreen-preview').disabled=mode()==='mosaic'?!plan:document.getElementById('empty').hidden===false;
 }

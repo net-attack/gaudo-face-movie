@@ -208,9 +208,9 @@ function renderGallery(){
 $("gallery-size").oninput=()=>$("shots").style.setProperty('--photo-size',$("gallery-size").value+'px');
 export function musicUI(change,log){
   let generation=0,requestController;
-  function clear(){requestController?.abort();finishTask('music');resetMarkers();$('musicTools').hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute('src');song=null;window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent='No music';$('export-music').textContent='No music';}
+  function clear(){requestController?.abort();finishTask('music');resetMarkers();$('musicTools').hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute('src');song=null;window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent='No music';$('export-music').textContent='No music';$('workspace-song-name').textContent='Optional · add a song at any time';}
   function install(metadata,file){
-    song={...metadata,file};window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent=file.name;$('export-music').textContent=file.name;$('musicTools').hidden=false;player.src=URL.createObjectURL(file);$('songStart').value=0;$('songEnd').value='';
+    song={...metadata,file};window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent=file.name;$('export-music').textContent=file.name;$('workspace-song-name').textContent=file.name;$('musicTools').hidden=false;player.src=URL.createObjectURL(file);$('songStart').value=0;$('songEnd').value='';
     $('songInfo').textContent=file.name+' · '+metadata.backend+(metadata.device?' · '+metadata.device.toUpperCase():'')+' · '+metadata.duration.toFixed(1)+' s · '+(metadata.warning?'Beat analysis unavailable · even cuts':metadata.beats.length?Math.round(metadata.bpm)+' BPM · '+metadata.beats.length+' beats':'Even cuts · no steady beat detected');
     change();
   }

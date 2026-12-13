@@ -3,6 +3,7 @@ import {semanticSettings} from './semantic-story.js';
 import {arrangeSemantic} from './semantic-story.mjs';
 import {musicSequence,uniquePhotos,sourcePhoto} from './music-story.mjs';
 import {musicPacing} from './music-engine.mjs';
+import {titleCardSettings,drawTitleCard} from './title-card.mjs';
 import {meetsVideoResolution,meetsRenderedResolution} from "./photo-quality.mjs";
 import {reviewFaces} from "./face-review.js";
 import {confirmedGroup} from "./face-identity.mjs";
@@ -23,6 +24,11 @@ const highRes=new Map();
 const $=id=>document.getElementById(id);
 const status = document.querySelector("#status");
 const play = document.querySelector("#play");
+const titleSettings=()=>titleCardSettings({text:$('video-title').value,seconds:$('title-seconds').value,foreground:$('title-color').value,background:$('title-background').value,size:$('title-size').value});
+function renderTitle(settings=titleSettings()){$('empty').hidden=true;ctx.setTransform(factor,0,0,factor,0,0);drawTitleCard(ctx,settings);}
+function updateTitleSummary(){const title=titleSettings();$('title-summary').textContent=title.frames?title.seconds+' s title card before the photos. Music starts after the title.':'No title card. Add a title to enable it.';if(pool.length)updateFilm({count:photos.length,available:pool.length,seconds:(times.at(-1)||0)+title.seconds,music:song?.file?.name});}
+for(const id of ['video-title','title-seconds','title-color','title-background','title-size'])$(id).addEventListener('input',()=>{stopPlayback();updateTitleSummary();if(titleSettings().frames)renderTitle();else if(photos.length)render(0);else $('empty').hidden=false;});
+$('title-preview').onclick=()=>{stopPlayback();if(titleSettings().frames)renderTitle();};
 let core, photos = [], frame, playing = false, importSummary = "";
 try {
   const wasm = await fetch("target/wasm32-unknown-unknown/release/gaudo_face_movie.wasm");
@@ -346,7 +352,7 @@ function applyEdit(order,selection,restored,qualitySkipped=0){
   if(fitNote&&fitNote!==lastFitNote)showStatus(fitNote);lastFitNote=fitNote;
   $("empty").hidden=photos.length>0;
   $("film-actions").hidden=photos.length<2;
-  updateFilm({count:photos.length,available:pool.length,seconds:times.at(-1)||0,music:song?.file?.name});
+  updateFilm({count:photos.length,available:pool.length,seconds:(times.at(-1)||0)+(photos.length?titleSettings().seconds:0),music:song?.file?.name});
   renderFilmTimeline(photos,plan,song,bounds()[0]);
   if(photos.length && times.length>1)render(0);else ctx.clearRect(0,0,960,540);
 }
@@ -469,9 +475,15 @@ function render(time){
   }else layer(p,view);
 }
 let blendCanvas;
-function startPlayback(from=0){
+function startPlayback(from=0,skipTitle=false){
   if(times.length<2)return;
   stopPlayback();playing=true;play.textContent="Stop preview";
+  const title=titleSettings();
+  if(!skipTitle&&from===0&&title.frames){
+    const began=performance.now();
+    const intro=now=>{renderTitle(title);status.textContent='Title · '+Math.min(title.seconds,(now-began)/1000).toFixed(1)+' / '+title.seconds+' s';if(now-began<title.seconds*1000)frame=requestAnimationFrame(intro);else startPlayback(0,true);};
+    frame=requestAnimationFrame(intro);return;
+  }
   const start=performance.now(), [offset,audioEnd]=bounds();
   let clockBase=start,mediaTime=from;
   const audible=Math.min(audioEnd-offset,times.at(-1));
@@ -594,7 +606,7 @@ $("exportMovie").onclick=async()=>{
   stopPlayback();
   const controller=new AbortController(), signal=controller.signal;
   const cancel=$("cancelExport");
-  const controls=[...document.querySelectorAll(".controls input,.controls select,.controls button,#play,#exportMovie")].filter(el=>!el.disabled);
+  const controls=[...document.querySelectorAll(".controls input,.controls select,.controls textarea,.controls button,#play,#exportMovie")].filter(el=>!el.disabled);
   for(const el of controls)el.disabled=true;
   $("shots").inert=true;
   setExportBusy(true);
@@ -611,12 +623,18 @@ $("exportMovie").onclick=async()=>{
     signal.throwIfAborted();
     // Reuse the exact plan currently displayed, including restored frame edits.
     const [audioStart,audioEnd]=bounds();
-    const options=new URLSearchParams({start:audioStart,duration:times.at(-1),scale});
+    const title=titleSettings();
+    const options=new URLSearchParams({start:audioStart,duration:times.at(-1)+title.seconds,scale});
+    if(title.frames)options.set('audio_delay',title.seconds);
     if(song)options.set("audio_length",Math.min(audioEnd-audioStart,times.at(-1)));
     stage("Preparing your film",0,1);
     token=await (await send("start?"+options,song?.file)).text();
     signal.throwIfAborted();
     factor=scale;ctx=output.getContext("2d",{alpha:false,willReadFrequently:true});resetStack();
+    if(title.frames){
+      renderTitle(title);const pixels=ctx.getImageData(0,0,output.width,output.height).data;
+      for(let remaining=title.frames;remaining>0;){const count=Math.min(240,remaining);await send('frame?repeat='+count,pixels);remaining-=count;stage('Rendering title card',title.frames-remaining,title.frames);}
+    }
     const attempted=new Set();
     const frames=Math.round(times.at(-1)*24);
     const started=performance.now();

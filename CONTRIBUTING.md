@@ -41,6 +41,7 @@ For changes to native connections or exports, also build the service and run the
 cargo build --locked --manifest-path server/Cargo.toml
 python3 tests/connection.py server/target/debug/gaudo
 python3 tests/mosaic_export.py server/target/debug/gaudo
+python3 tests/title_export.py server/target/debug/gaudo
 ```
 
 Connection ZIP-download tests and imaging integration need Pillow and pillow-heif from the pinned Python dependencies. Browser checks use Playwright/Chromium and synthetic NAS/recognition fixtures. Install tools into `.ui-test-tools`, then run:

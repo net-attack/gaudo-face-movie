@@ -58,6 +58,7 @@ jobs:
           python tests/semantic_analysis.py
           python tests/connection.py "$binary"
           python tests/mosaic_export.py "$binary"
+          python tests/title_export.py "$binary"
       - name: Install browser test tools
         if: runner.os == 'Linux'
         run: |

@@ -42,6 +42,32 @@ struct Options {
     repeat: Option<u32>,
     duration: Option<f64>,
     audio_length: Option<f64>,
+    audio_delay: Option<f64>,
+}
+
+fn audio_filter(length: Option<f64>, delay: Option<f64>) -> String {
+    let mut filter=length.filter(|s|s.is_finite()&&*s>0.).map_or_else(||"apad".to_string(),|s|{
+        let fade=s.min(1.0);format!("atrim=duration={s},afade=t=out:st={}:d={fade},apad",s-fade)
+    });
+    if let Some(seconds)=delay.filter(|s|s.is_finite()&&*s>0.&&*s<=30.) {
+        filter.push_str(&format!(",adelay={}:all=1",(seconds*1000.).round() as u32));
+    }
+    filter
+}
+
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn title_delay_preserves_song_excerpt_and_fade() {
+        assert_eq!(super::audio_filter(Some(12.),Some(3.)),"atrim=duration=12,afade=t=out:st=11:d=1,apad,adelay=3000:all=1");
+        assert_eq!(super::audio_filter(Some(0.5),None),"atrim=duration=0.5,afade=t=out:st=0:d=0.5,apad");
+    }
+    #[test]
+    fn invalid_title_delays_are_ignored() {
+        for delay in [f64::NAN,f64::INFINITY,-1.,31.] {
+            assert_eq!(super::audio_filter(None,Some(delay)),"apad");
+        }
+    }
 }
 
 fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Response, Error> {
@@ -111,11 +137,7 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
                     "-map",
                     "1:a",
                     "-af",
-                    &q.audio_length.filter(|s| s.is_finite() && *s>0.)
-                        .map_or_else(|| "apad".to_string(), |s| {
-                            let fade=s.min(1.0);
-                            format!("atrim=duration={s},afade=t=out:st={}:d={fade},apad",s-fade)
-                        }),
+                    &audio_filter(q.audio_length,q.audio_delay),
                     "-shortest",
                     "-c:a",
                     "aac",

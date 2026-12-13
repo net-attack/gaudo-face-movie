@@ -34,12 +34,14 @@ From **v0.0.1-alpha.5**, Gaudo checks GitHub for newer releases in the backgroun
 
 A fixed activity banner at the bottom stacks concurrent operations with their own counts and progress. Foreground work appears first, while background indexing, photo detail loading and music analysis remain visible. Export cancellation is available in the same banner.
 
-## Make your first film
+## Work in any order
 
 1. **Connection.** Enter your QuickConnect ID or your NAS’s DSM address, sign in and choose **Personal space** or **Shared space**. Synology Photos must already have identified the people in your library. The connection is saved on this computer and checked when Gaudo starts again. You can remove it in Connection settings.
-2. **Choose photos.** Click a person. Gaudo starts building a local metadata catalog and warms a few previews in the background. Set a date range and choose **Suggested highlights**, **All photos, in order**, or **Reduce similar photos**. Click **Prepare this person’s film** to refine the face positions and review the selection.
-3. **Shape your film.** Review the preview, choose a style and optionally add music. The timeline shows photo thumbnails with their actual durations above the audio waveform. Click either track to preview that moment. Face placement remains automatic.
+2. **Person & photos.** Click a person. Gaudo loads the catalog and prepares the selection automatically. Choose **Suggested highlights**, **All photos, in order**, or **Reduce similar photos** and change the date range whenever needed; there is no separate Prepare button. Rapid changes are debounced and stale work is canceled.
+3. **Music and style.** Person/photo controls and the music picker are shared project inputs, available from Photos, Film settings and Export. Add music before or after selecting photos, switch people without losing the song or title settings, and refine the selection without following a wizard. The timeline shows photo thumbnails with their actual durations above the audio waveform. Click either track to preview that moment. Face placement remains automatic.
 4. **Export.** Choose Full HD or 4K and save the film as an MP4. Export uses 24 frames per second, H.264 video and AAC audio when a soundtrack is present.
+
+Under **Film settings → Opening title**, enter an optional title. The default card uses white text on black for three seconds; duration, colors and text size are configurable. Preview playback and MP4 export include the card before the photo sequence. The music starts after it, preserving the existing photo/beat alignment. The displayed export duration includes the title; the photo/audio timeline still shows the photo sequence itself.
 
 Each prepared photo has a **Show in Synology Photos** link that opens the corresponding Personal or Shared space photo in a new tab. Corrections stay in Synology’s own interface; Gaudo does not change or remove person tags. Your browser may ask you to sign in to DSM separately; the saved API session token is never included in a link. Use **Refresh catalog from NAS** after changing assignments.
 

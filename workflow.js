@@ -9,14 +9,18 @@ const steps={
 let active="connection",busy=false,ready=false;
 export function showStep(step,{focus=true}={}){
   if(!steps[step] || busy)return;
+  const changed=active!==step;
   active=step;
+  if(changed&&step==='photos')$('workspace-library').open=true;
+  else if(changed&&['edit','export'].includes(step))$('workspace-library').open=false;
+  $('workspace-inputs').hidden=step==='connection';
   for(const [name] of Object.entries(steps))$("panel-"+name).hidden=name!==step;
   for(const button of document.querySelectorAll("button[data-step]")){
     if(button.dataset.step===step)button.setAttribute("aria-current","step");
     else button.removeAttribute("aria-current");
   }
   document.body.dataset.step=step;
-  $("step-caption").textContent="STEP "+String(Object.keys(steps).indexOf(step)+1).padStart(2,"0")+" OF 04";
+  $("step-caption").textContent="YOUR WORKSPACE · CHANGE ANYTHING AT ANY TIME";
   const mosaic=$('project-mode')?.value==='mosaic';
   const mosaicSteps={connection:steps.connection,photos:['Choose photos for your mosaic','Choose a Synology person and date range. Your source photos are used to rebuild a target portrait.'],edit:['Build your face mosaic','Choose a target portrait and a uniform grid or mixed-size collage.'],export:['Save your face mosaic','Export from NAS originals as HEIC or JPEG within your chosen file-size limit.']};
   [$("step-title").textContent,$("step-description").textContent]=(mosaic?mosaicSteps:steps)[step];
@@ -56,13 +60,15 @@ export function updateFilm({count=0,available=0,seconds=0,music=null}={}){
   $("preview-hint").textContent=ready?"Faces automatically aligned · "+seconds.toLocaleString("en",{maximumFractionDigits:1})+" seconds":"Your preview appears once your photos are ready.";
   $("photo-selection-empty").hidden=available>0;
   $("auto").disabled=available===0||busy;
-  $("photos-next-hint").textContent=ready?"Your photos are ready. Make the film your own.":"Prepare at least two matching photos to start shaping your film.";
+  $("photos-next-hint").textContent=ready?"Change the person, selection or music above whenever you like.":"Choose a person above. Photos load automatically.";
   for(const element of document.querySelectorAll("[data-needs-film]"))element.disabled=!ready||busy;
   for(const element of document.querySelectorAll("[data-empty-film]"))element.hidden=ready;
   document.querySelector('button[data-step="photos"]').classList.toggle("is-complete",ready);
 }
 export function setExportBusy(value){
   busy=value;
+  $('workspace-inputs').inert=value;
+  $('project-mode').disabled=value;
   document.body.classList.toggle("is-exporting",value);
   window.dispatchEvent(new CustomEvent('gaudo:exportbusy',{detail:{busy:value}}));
   for(const button of document.querySelectorAll("button[data-step],[data-go]"))button.disabled=value||button.hasAttribute("data-needs-film")&&!ready;

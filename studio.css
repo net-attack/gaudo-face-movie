@@ -91,6 +91,7 @@ button[data-icon]::before,.pick[data-icon]::before{margin-right:0}
 [data-theme=dark] .face-review-frame[aria-pressed=true]{background:#55edaf25;border-color:#55edaf}
 
 body[data-project=mosaic] #import{display:none}
+.shared-inputs{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-bottom:24px;align-items:start}.shared-inputs[hidden]{display:none}.shared-input{min-width:0;margin:0}.shared-input>summary{cursor:pointer;font-weight:650;display:list-item;list-style-position:inside}.shared-input>summary .field-note{display:block;margin:6px 0 0 20px;font-weight:400;overflow-wrap:anywhere}.shared-input>.card{background:transparent;border:0;box-shadow:none;padding:22px 0 0;margin:0}.shared-inputs #person-grid{max-height:300px;overflow:auto}.shared-inputs .card-heading{display:none}.shared-inputs .field-grid{grid-template-columns:minmax(0,1fr)}.shared-inputs .policy-options{grid-template-columns:minmax(0,1fr)}body[data-project=mosaic] .shared-inputs{grid-template-columns:minmax(0,1fr)}@media(max-width:900px){.shared-inputs{grid-template-columns:minmax(0,1fr)}.shared-inputs #person-grid{max-height:240px}}
 
 .quality-chart{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);min-width:0}.quality-chart figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}.quality-chart figcaption span{color:var(--muted);font-variant-numeric:tabular-nums}.quality-chart svg{display:block;width:100%;height:auto;overflow:visible;margin-top:12px}.quality-chart text{fill:var(--muted);font:11px system-ui,sans-serif}.quality-grid{stroke:var(--line);stroke-width:1}.quality-goal{stroke:#b2783f;stroke-width:1.5;stroke-dasharray:6 5}.quality-line{fill:none;stroke:var(--green);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.quality-point{fill:var(--green);stroke:var(--surface);stroke-width:1.5}.quality-point:hover{r:5;stroke-width:2}.quality-chart .field-note{font-size:10px}
 
@@ -104,3 +105,5 @@ body[data-project=mosaic] #import{display:none}
 .semantic-transcript{margin-top:14px;font-size:12px}.semantic-transcript p{margin:8px 0;color:var(--muted);overflow-wrap:anywhere;line-height:1.6}.semantic-labels{color:var(--green)}
 
 .song-coverage{margin-top:16px}
+
+#video-title{width:100%;resize:vertical;font:inherit;line-height:1.5;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}

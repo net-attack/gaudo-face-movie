@@ -412,6 +412,7 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
+        .route("/title-card.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../title-card.mjs"))}))
         .route("/mosaic-targets.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-targets.mjs"))}))
         .route("/mosaic-viewer.js",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-viewer.js"))}))
         .route("/mosaic-viewport.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../mosaic-viewport.mjs"))}))

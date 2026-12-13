@@ -1,5 +1,5 @@
 import {isRawPhoto} from "./photo-formats.mjs";
-import {prepareMosaic,setMosaicAlbum} from "./mosaic.js";
+import {prepareMosaic,setMosaicAlbum,markMosaicLoading} from "./mosaic.js";
 import {sourceResolution,meetsVideoResolution,highlightBudget} from "./photo-quality.mjs";
 import {personFaceRegion} from "./face-identity.mjs";
 import {nasPhotoUrl} from "./nas-links.mjs";
@@ -20,6 +20,14 @@ export function setupImport(loadPhotos, debug) {
   const importButton = document.querySelector("#import");
   let nas, team, sid, connectionId, account, source, library, preparedPerson, runController, refreshTimer;
   let personVersion=0,activeRuns=0,preparedKeys=new Set(),semanticPreferred=new Set();
+  function queuePreparation(){
+    clearTimeout(refreshTimer);runController?.abort();
+    if(!library||!people.value)return false;
+    importButton.hidden=true;
+    document.getElementById('exportMovie').disabled=true;
+    if(document.getElementById('project-mode').value==='mosaic')markMosaicLoading();
+    refreshTimer=setTimeout(()=>run(prepareFilm,{lock:false}),180);return true;
+  }
   const lifetime=new AbortController();
   window.addEventListener("pagehide",()=>lifetime.abort(),{once:true});
   panel.hidden = false;
@@ -51,6 +59,7 @@ export function setupImport(loadPhotos, debug) {
       if(!library?.task){finishTask('catalog');finishTask('preview-cache');}
       if (error.sessionExpired) forgetSession();
       message.textContent = error.message;
+      if(library&&people.value){importButton.hidden=false;importButton.disabled=false;}
       showStatus(error.message,{error:true});
       debug.log(error.message);
     }
@@ -60,6 +69,7 @@ export function setupImport(loadPhotos, debug) {
   // Migrate away from browser-held session tokens.
   try { sessionStorage.removeItem("gaudo.synology.tabSession");localStorage.removeItem("gaudo.synology.connection"); } catch {}
   function forgetSession() {
+    clearTimeout(refreshTimer);
     window.dispatchEvent(new Event('gaudo:libraryreset'));
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     sid = undefined;library?.abort();library=null;runController?.abort();personVersion++;
@@ -141,12 +151,15 @@ export function setupImport(loadPhotos, debug) {
     configureHighlightBudget(eligible);
   }
   people.onchange=()=>{
+    clearTimeout(refreshTimer);
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     runController?.abort();library?.abort();personVersion++;
     importButton.disabled=true;document.getElementById('refresh-library').disabled=!people.value;preparedPerson=null;preparedKeys.clear();
     semanticPreferred.clear();debug.reset();window.dispatchEvent(new Event('gaudo:libraryreset'));
     if(!people.value)return;
     const selected=people.selectedOptions[0],person=people.value,version=personVersion;
+    document.getElementById('workspace-person-name').textContent=selected.text;
+    importButton.hidden=true;
     const group=groupKey({source:source||nas,account,team,person});
     const expected=selected.dataset.count?Number(selected.dataset.count):undefined;
     const sessionId=sid;
@@ -170,9 +183,9 @@ export function setupImport(loadPhotos, debug) {
       setMosaicAlbum({rows,allRows:rows,personName:selected.text,library:selectedLibrary,group,request:(operation,image,signal)=>selectedLibrary.request(operation,image,signal),signal:selectedLibrary.controller.signal,nas,team});
       const usable=rows.filter(row=>!isRawPhoto(row)).length;document.getElementById('photo-format-summary').textContent=(rows.length-usable).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
       importButton.disabled=usable<2;
-      message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Choose a date range or prepare your film.';
+      message.textContent=rows.length.toLocaleString('en')+' photos available for '+selected.text+'. Loading your selection automatically …';
       selectedLibrary.prefetch(rows.filter(row=>!isRawPhoto(row)),6).catch(error=>{if(version!==personVersion)return;finishTask('preview-cache');if(error.sessionExpired){forgetSession();message.textContent=error.message;}});
-      if(document.getElementById('project-mode').value==='mosaic')await prepareFilm();
+      queuePreparation();
     },{lock:false});
   };
   document.getElementById('refresh-library').onclick=()=>run(async()=>{
@@ -180,11 +193,11 @@ export function setupImport(loadPhotos, debug) {
     const selectedLibrary=library,version=personVersion;
     selectedLibrary.faceRefresh=Date.now();preparedPerson=null;preparedKeys.clear();
     await selectedLibrary.catalog({refresh:true});
-    if(version===personVersion){if(document.getElementById('project-mode').value==='mosaic')await prepareFilm();else message.textContent='Photo catalog refreshed. Prepare the film to include any new moments.';}
+    if(version===personVersion)queuePreparation();
   },{lock:false});
   window.addEventListener('gaudo:cacheclearing',event=>{
     if(!library || event.detail.group&&event.detail.group!==library.group)return;
-    library.abort();runController?.abort();library=null;personVersion++;
+    clearTimeout(refreshTimer);library.abort();runController?.abort();library=null;personVersion++;
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     document.getElementById('person-library-status').textContent='Cache cleared. Select the person again to rebuild it.';
   });
@@ -375,7 +388,7 @@ export function setupImport(loadPhotos, debug) {
       trimCache(limit*1024*1024).catch(()=>{});
     }
   }
-  importButton.onclick=()=>run(prepareFilm,{lock:false});
+  importButton.onclick=()=>queuePreparation();
   document.querySelector("#logout").onclick=()=>run(async()=>{
     await request({kind:"logout"});
     forgetSession();
@@ -393,12 +406,10 @@ export function setupImport(loadPhotos, debug) {
     semanticPreferred=new Set(event.detail.keys.flatMap(key=>{try{const [group,id]=JSON.parse(key);return group===library.group?[Number(id)]:[];}catch{return [];}}));
     if(document.getElementById('project-mode').value==='movie')run(prepareFilm,{lock:false});
   });
-  window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();if(document.getElementById('project-mode').value==='mosaic'&&people.value&&library)run(prepareFilm,{lock:false});});
+  window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();queuePreparation();});
   return {refresh(){
     updateRecommendation(library?.rows||[]);
     if(!library||!people.value)return false;
-    if(document.getElementById('project-mode').value!=='mosaic'&&(!preparedPerson||preparedPerson!==people.value))return false;
-    clearTimeout(refreshTimer);runController?.abort();
-    refreshTimer=setTimeout(()=>run(prepareFilm,{lock:false}),180);return true;
+    return queuePreparation();
   }};
 }
