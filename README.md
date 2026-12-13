@@ -1,56 +1,106 @@
+<p align="center"><img src="brand/banner.webp" alt="Gaudo Face Movie" width="900"></p>
+
 # Gaudo Face Movie
 
-Gaudo turns photos of the same person into a movie inspired by Picasa’s Face Movies. It aligns photos by the eyes. Each new photo appears directly over the previous one; the following musical beat starts the optional zoom. Each incoming photo inherits the preceding camera in eye-normalized coordinates so eye position and scale match at the cut. When no musical camera cue fits, a short fallback move reveals the full new photo. NAS face landmarks are remeasured on an expanded region of the loaded preview before downscaling. The renderer uses the measured angle and spacing of the eyes for each photo. Strong head tilts can rotate the photo and its frame noticeably. Each photo joins the stack, so parts of earlier photos can remain visible around it. The name follows the same wordplay as Picasso → Picasa, this time with Gaudí → Gaudo.
+Turn your Synology Photos people library into a face movie. Gaudo brings photos of one person together, refines their facial landmarks locally and aligns each new image with the previous one. Add music, see every cut on a shared photo/audio timeline and export an MP4 on your own computer.
+
+Inspired by Picasa’s Face Movies, with the same wordplay: Picasso → Picasa, Gaudí → Gaudo.
 
 ## Download and run
 
-Download the portable package for your system from [GitHub Releases](https://github.com/net-attack/gaudo-face-movie/releases):
+Get a portable build from [GitHub Releases](https://github.com/net-attack/gaudo-face-movie/releases). Alpha releases are marked as prereleases.
 
-- **Windows 10/11, x64:** Extract `gaudo-windows-x64-portable.zip` completely and double-click `gaudo.exe`.
-- **Linux, x86_64:** Extract `gaudo-linux-x86_64-portable.tar.gz` and run `./gaudo`. Requires glibc 2.35 or later (Ubuntu 22.04+, Debian 12+).
+- **Windows 10/11, x64:** Extract the entire `gaudo-windows-x64-portable.zip` and run `gaudo.exe`.
+- **Linux, x86_64:** Extract `gaudo-linux-x86_64-portable.tar.gz` and run `./gaudo`. Requires glibc 2.35 or later, such as Ubuntu 22.04+ or Debian 12+.
 
-Gaudo opens its local studio in your default browser. Keep the console window open while working; close it or press Ctrl+C to stop. Keep the `runtime` folder beside the executable. Rust, Python, FFmpeg and face recognition models are included or embedded; no separate installation is needed. A modern browser is required. The CPU music analyzer is included; optional Beat This! weights and your personal Synopticon database are not bundled. Downloads include SHA-256 checksums and third-party license notices.
+Keep the `runtime` folder beside the executable and the console window open while working. Gaudo opens its studio in your default browser. FFmpeg, face recognition models and CPU music analysis are included; no separate Rust, Python or FFmpeg installation is needed. A modern browser is required. Closing the console stops the local service.
 
-For developers, the release workflow builds native Windows and Linux packages, then tests the extracted archives with no Python or FFmpeg on PATH, including music analysis and MP4 export. Run **Portable release** manually for build artifacts (optionally enter a release tag to publish them), or push a `v*` tag to publish a release after both builds pass. Tags containing a prerelease suffix (for example `v0.0.1-alpha.1`) are marked as GitHub prereleases. See [packaging/requirements.txt](packaging/requirements.txt) for the Python build environment. Build WebAssembly and the Rust service first (on Windows, use `RUSTFLAGS="-C target-feature=+crt-static" cargo build --locked --release --manifest-path server/Cargo.toml --target x86_64-pc-windows-msvc`), then run `python -m PyInstaller --noconfirm packaging/analyzer.spec`, `python packaging/build.py` and `python packaging/smoke.py` on each target system.
+## Make your first film
 
-## Start the studio
+1. **Connection.** Enter your QuickConnect ID or your NAS’s DSM address, sign in and choose **Personal space** or **Shared space**. Synology Photos must already have identified the people in your library. The connection is saved on this computer and checked when Gaudo starts again. You can remove it in Connection settings.
+2. **Choose photos.** Click a person. Gaudo starts building a local metadata catalog and warms a few previews in the background. Set a date range and choose **Suggested highlights**, **All photos, in order**, or **Reduce similar photos**. Click **Prepare this person’s film** to refine the face positions and review the selection.
+3. **Shape your film.** Review the preview, choose a style and optionally add music. The timeline shows photo thumbnails with their actual durations above the audio waveform. Click either track to preview that moment. Face placement remains automatic.
+4. **Export.** Choose Full HD or 4K and save the film as an MP4. Export uses 24 frames per second, H.264 video and AAC audio when a soundtrack is present.
 
-Install Rust with Cargo and rustup, then run these commands from the project directory:
+The photo gallery scrolls vertically, groups related photos chronologically and provides thumbnail sizing and selected/excluded filters. Include or exclude a photo directly; **Restore suggested selection** returns to the automatic proposal.
+
+Local photo uploads are intentionally not supported. Synology Photos supplies the person identity; local face detection refines the alignment of those imported photos. It is not a separate face-library management workflow.
+
+## A library that gets faster as you use it
+
+Gaudo separates the NAS catalog, cached photo assets and the film plan:
+
+- Metadata is indexed once per person, account, NAS and photo space. Date changes filter that snapshot locally.
+- Previews, scene features and refined face measurements are cached on the device. Preparing the same person again reuses them.
+- Adding music recalculates the selection and cut timing. It does not reload the NAS catalog. Additional previews are fetched only if the new selection needs photos that have not been prepared yet.
+- Large automatic selections compare up to 600 evenly distributed thumbnail samples, including short neighboring sequences, before loading a face-refinement shortlist. **All photos** and **Reduce similar photos** consider the selected date range without that automatic sampling shortcut and can take longer on a cold cache.
+- **Reduce similar photos** chooses a representative of a static scene while retaining changing moments in short action sequences. Similar portraits from different days remain separate moments. This is a visual heuristic, not a guarantee of recognizing every event.
+
+Open **Connection → Local library cache** to see estimated usage, set a preview storage target, clear one person or clear the whole library cache. Cached photos live in IndexedDB in the browser profile that opens Gaudo. Clearing browser site data also clears that cache. Cached metadata is reused when the person’s photo count matches; older snapshots are refreshed in the background after 15 minutes. NAS originals are never changed. The in-memory film is not a persistent project and must be prepared again after reopening the app.
+
+## Connection and authentication
+
+Direct DSM addresses support HTTP and HTTPS, including LAN addresses and custom ports. HTTPS certificates must be trusted by the operating system. HTTP is available for explicitly entered addresses and sends credentials unencrypted.
+
+QuickConnect IDs and standard QuickConnect portal links are resolved through Synology discovery. Gaudo probes HTTPS candidates, verifies the NAS identity and tries an HTTPS relay when necessary. Enable DSM access and, when needed, relay service in your NAS QuickConnect settings. Certificate validation stays enabled; QuickConnect is not silently downgraded to HTTP. Availability depends on Synology’s service and your NAS configuration.
+
+The native service saves the Synology session identifier in the current user’s configuration directory, with owner-only permissions on Unix. It does not store passwords or one-time codes, and does not send the session token back to browser code. Removing a connection deletes it locally even if the NAS is offline. Synology may expire or revoke a session, in which case Gaudo asks you to sign in again.
+
+- **Linux:** `$XDG_CONFIG_HOME/gaudo/connection.json`, or `~/.config/gaudo/connection.json`.
+- **Windows:** `%APPDATA%/Gaudo/connection.json`.
+- Set `GAUDO_CONFIG_DIR` to use a different configuration directory.
+
+## Thanks to Synopticon
+
+A big thank-you to the maintainers and contributors of **[Synopticon](https://github.com/fdebijl/synopticon)**, an open-source companion to Synology Photos.
+
+Synopticon offers enhanced face detection, face grouping, reassignment and review tools for improving an existing Synology Photos people library. If Synology misses faces or assigns photos to the wrong person, we recommend exploring Synopticon and reviewing its proposed corrections. A better-maintained people library gives Gaudo a stronger starting point for its films.
+
+The projects complement each other: **Synopticon improves the photo and face library; Gaudo turns the selected person’s photos into a locally rendered film.** Synopticon is an optional, independent project and is not included in the portable downloads. See its documentation for installation, review and writeback behavior.
+
+Development setups can additionally consult an existing local Synopticon catalog for capture dates and missing face boxes. That optional local integration is distinct from the main Synology Photos API workflow.
+
+## Timing, music and rendering
+
+Leave film length and zoom duration empty for automatic timing. Without music, automatic highlights use short running-time ceilings for each style. The selected music excerpt caps film duration; the soundtrack fades out over its final second. Set zoom duration to zero for fixed framing.
+
+Photo and music tracks share the same 24 fps plan used for export. Light blue ticks mark beats; darker blue lines mark downbeats. The warm-colored playhead shows the current position. The width of each photo clip is its actual on-screen duration, not a separate schematic marker.
+
+Face alignment uses a shared eye-normalized camera at each cut. The next photo inherits the previous camera position and scale; the following musical cue can start its zoom. Head tilt can rotate a photo and its frame. Earlier photos remain visible in the stack where later ones do not cover them. Synology supplies selection previews; export requests larger previews or originals only when a visible shot needs more detail.
+
+See [Music-aware transitions](MUSIC.md), [Storytelling](STORYTELLING.md) and [Alignment fitness](benchmarks/ALIGNMENT.md) for algorithm details and validation limits. The portable analyzer uses librosa on the CPU. Optional Beat This! weights and a personal Synopticon database are not bundled. Browser Canvas/WebGL and the local Rust service provide the processing path; GPU use depends on the browser and detector backend, and is not a promise of GPU-accelerated video encoding.
+
+## Build and develop
+
+Install Rust, Cargo and rustup, then:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo build --release --target wasm32-unknown-unknown
-cargo run --manifest-path server/Cargo.toml
+cargo build --locked --release --target wasm32-unknown-unknown
+cargo run --manifest-path server/Cargo.toml -- --no-browser
 ```
 
-Open [the local studio](http://localhost:8766). To preview local files with a static server instead, run the WebAssembly build above, then run `python3 -m http.server 8000 --bind 127.0.0.1` and open [the local preview](http://localhost:8000). Synology import, soundtrack analysis, and MP4 export require the Rust service.
+Open [the local studio](http://127.0.0.1:8766). Synology import and export use the local Rust service. For development music analysis, install FFmpeg plus Python 3 with the packages listed in [packaging/requirements.txt](packaging/requirements.txt).
 
-## Import photos
+Build the portable analyzer and package on the target operating system:
 
-1. Choose music if desired, then select a person. Automatic highlights considers every available photo in the date range. In larger NAS albums, it compares small thumbnails first and loads larger previews for a shortlist. Fixed counts remain available in Recent and Spread modes.
-2. Click **Import from Synology**. Enter the DSM address and your credentials, add a one-time code if required, and choose your personal or shared space. An existing session takes you directly to the list of people.
-3. Choose a person, then click **Load photos** to start the import. Gaudo loads previews, checks available face positions from Synopticon and Synology Photos, and aligns the shots. Playback starts when at least two photos match.
+```sh
+python -m PyInstaller --noconfirm packaging/analyzer.spec
+python packaging/build.py
+python packaging/smoke.py
+```
 
-For files on your computer, open **Import local photos** and choose at least two images. Gaudo uses the bundled face-api.js 0.22.2 models to locate facial landmarks and compare faces across photos. When two people appear equally often, open **Advanced photo selection** to choose the intended face. Unmatched photos are skipped. Rust calculates alignment, and Canvas draws the transitions. See the [face-api.js license](models/LICENSE).
+Build the Rust service in release mode first. On Windows, use an explicit `x86_64-pc-windows-msvc` target with `RUSTFLAGS="-C target-feature=+crt-static"` to include the CRT; the packaging script checks the resulting executable imports. The [release workflow](.github/workflows/release.yml) documents the full native build process. Run it manually for artifacts, optionally supplying a release tag, or push a `v*` tag. Prerelease tags are published as GitHub prereleases only after the builds and checks pass.
 
-During import, Gaudo checks the first DSM photo page against the local Synopticon SQLite catalog. A matching catalog supplies capture dates and preview identifiers for the rest of the selection. If the index is missing or the checks disagree, Gaudo continues paging through DSM. The activity log shows which source was used.
+Useful checks:
 
-The local service handles DSM sign-in and read-only photo requests. Both HTTP and HTTPS are supported. HTTP sends credentials unencrypted. For HTTPS, the computer running the service must trust the NAS certificate. The browser remembers the DSM address and username and clears the password and one-time code after submission. The session ID is kept in the tab’s session storage so it can be reused after a reload. **Sign out** removes it. Synology Photos API behavior can vary by package version.
+```sh
+node --test tests/*.test.mjs
+cargo test --manifest-path server/Cargo.toml
+python tests/connection.py server/target/debug/gaudo
+node tests/studio-ui.cjs --server server/target/debug/gaudo
+```
 
-## Adjust the cut
+The browser test requires Playwright and its Chromium browser; `--playwright` and `--browser` can point to existing installations. Authentication tests use an isolated profile and a fake DSM. UI tests use synthetic photos and fixture recognition results; they do not measure detector accuracy or prove connectivity to every live QuickConnect setup. See [the workflow and cache design](docs/WORKFLOW.md) for state boundaries and invalidation rules.
 
-Open **Advanced photo selection** to filter by capture date, spread a selection across a date range, or choose shots manually. Local files use the modification date when the EXIF capture date is missing. **Prefer visually different photos** is enabled by default for selections spread across a date range.
-
-Use the filmstrip to include or exclude photos. The film always plays from oldest to newest, with undated photos last. **Restore suggested selection** reapplies the current settings to the loaded photos. Import again to search a wider range.
-
-## Add music and export in 1080p
-
-In **Film timing**, enter the total movie length and transition length in seconds. Use zero for straight cuts. Leave the fields empty for automatic timing. Automatic timing allows at most two seconds per shot, including its transition, and shortens the film for shorter music. The soundtrack fades out over its final second. The timeline rounds to 24 fps and reserves at least one frame per photo. Short shots cap the transition length. The selected soundtrack end caps the film duration, including custom durations. The preview reports whether the photo count fits the soundtrack and shot limits. To cut to music, open **Soundtrack** and choose an audio file. Gaudo schedules transitions using the selected music synchronization mode. See [Music-aware transitions](MUSIC.md) for controls, supported backends and validation. **Advanced film settings** lets you trim the soundtrack and set the background color, which defaults to black.
-
-For beat detection, install FFmpeg and Python 3 with NumPy, SciPy, and librosa. To export, put FFmpeg with libx264 support on your PATH. Exporting with music also requires AAC encoding support. Click **Film speichern** to render at 1920 × 1080 and 24 frames per second.
-
-Synology supplies previews during selection. Export fetches a larger preview or the original only when a selected shot needs more detail. Sharp background rendering keeps detail images for visible layers and redraws them at the current camera scale. Disabling it in expert settings uses a flattened background and reduces memory use. The renderer sends uncompressed RGBA frames to FFmpeg for direct H.264 encoding, and uses temporary disk space for the movie and optional soundtrack.
-
-Automatic highlights use coarse color layout, exposure and contrast to compare scenes. Brief bursts with localized change can supply multiple shots. Capture-time buckets spread the selection over the requested period. Balanced, Quiet and Action cuts target different pacing; without music their automatic running-time ceilings are 32, 24 and 36 seconds respectively. Changing music or style recomputes the proposal from loaded matches. For large NAS albums, import again to rebuild the shortlist for a longer track.
-
-Face alignment uses a shared eye-normalized camera at each cut. See [Alignment fitness](benchmarks/ALIGNMENT.md) for detector comparisons, local benchmark commands, landmark caching and evaluation limits.
+Face recognition uses the bundled face-api.js 0.22.2 models; see [its license](models/LICENSE). Portable packages include third-party notices and SHA-256 checksums.

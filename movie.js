@@ -1,3 +1,6 @@
+import {cacheRead,cacheWrite,cacheEpoch} from "./library-cache.mjs";
+import {updateFilm,setExportBusy,finishStartup,startupStage} from "./workflow.js";
+import {renderFilmTimeline,updateTimelinePosition} from "./film-timeline.js";
 import {cameraPath,overlapFitness} from "./face-geometry.mjs";
 import {photoKey,restoreTimeline} from "./story-plan.mjs";
 import {song,player,bounds,candidates,suggested,timeline,plan,editMarker,resetMarkers,editor,musicUI} from "./studio.js";
@@ -5,20 +8,20 @@ import {detect, clusters, fromBox} from "./recognition.js";
 const canvas = document.querySelector("#screen");
 let ctx = canvas.getContext("2d");
 let pool=[], times=[], camera, cache, cachedCount=0, factor=1;
-let importedPhotos=[];
+let importedPhotos=[],libraryUI;
+const photoPolicies=new Map();
 const highRes=new Map();
 const $=id=>document.getElementById(id);
-const files = document.querySelector("#files");
 const status = document.querySelector("#status");
 const play = document.querySelector("#play");
 let core, photos = [], frame, playing = false, importSummary = "";
 try {
   const wasm = await fetch("target/wasm32-unknown-unknown/release/gaudo_face_movie.wasm");
   core = (await WebAssembly.instantiate(await wasm.arrayBuffer())).instance.exports;
-  files.disabled = false;
-  status.textContent = "Wähle mindestens zwei Fotos derselben Person.";
+  status.textContent = "Connect Synology Photos to open your people library.";
 } catch {
-  status.textContent = "Die Bildverarbeitung konnte nicht geladen werden. Hinweise stehen in der README.";
+  status.textContent = "Image processing could not be loaded. Please restart Gaudo.";
+  finishStartup();
 }
 
 const trace=document.querySelector("#trace");
@@ -34,41 +37,19 @@ function stage(label,value,max) {
     progress.max=max;progress.value=value;
   }else progress.removeAttribute("value");
 }
-files.onchange = async () => {
-  files.disabled=true;
-  try {
-    const list=Array.from(files.files);
-    for(const [index,file] of list.entries()){
-      stage("Aufnahmedatum lesen · "+(index+1)+" von "+list.length+" · "+file.name,index,list.length);
-      let exifDate;
-      try{
-        const meta=await exifr.parse(file,["DateTimeOriginal","GPSLatitude","GPSLongitude","Orientation"]);
-        exifDate=meta?.DateTimeOriginal;
-        if(Number.isFinite(meta?.latitude) && Number.isFinite(meta.longitude))file.gps=[meta.latitude,meta.longitude];
-        file.orientation=meta?.Orientation;
-      }catch{}
-      file.dateSource=exifDate?"EXIF":"File modified";
-      file.taken=exifDate?.getTime?.() || file.lastModified;
-    }
-    await loadPhotos(candidates(list));
-  }catch(error){status.textContent=error.message;}finally{files.disabled=false;$("activity").hidden=true;}
-};
-async function loadPhotos(selected, regions = []) {
+async function loadPhotos(selected, regions = [], signal) {
   const decoded = [];
   if (!regions.length) trace.replaceChildren();
-  stage("Gesichter ausrichten",0,selected.length);
+  stage("Refining face alignment",0,selected.length);
   const partial=regions.some(Boolean) && regions.some(r=>!r);
-  const panel = document.querySelector("#synology");
-  const previouslyInert = panel.inert;
-  panel.inert = true;
-  files.disabled = true;
   stopPlayback();
   $("film-actions").hidden=true;
   play.disabled = true;
   try {
-    if (!selected.length) throw Error("Wähle mindestens zwei Fotos aus.");
+    if (!selected.length) throw Error("Choose at least two photos.");
     for (const file of selected) {
-      status.textContent =  "Gesichtserkennung · Foto " + (decoded.length + 1) + " von " + selected.length;
+      signal?.throwIfAborted();
+      status.textContent =  "Refining faces · Photo " + (decoded.length + 1) + " of " + selected.length;
       await new Promise(resolve => requestAnimationFrame(resolve));
       let image = await createImageBitmap(file);
       const detectorImage=image;
@@ -82,10 +63,16 @@ async function loadPhotos(selected, regions = []) {
       const start=performance.now();
       const entry=photo.region;
       const box=entry?.box ?? entry;
-      let source="Full-image face detection";
-      if(box) {
+      const measurementKey=JSON.stringify(['landmarks-416-608-v2',file.cacheKey,box,image.width,image.height]);
+      const epoch=cacheEpoch(file.cacheGroup);
+      const saved=file.cacheGroup?await cacheRead(file.cacheGroup,'faces',measurementKey):undefined;
+      let source="Full-image face refinement";
+      if(saved!==undefined){
+        photo.faces=saved;photo.confirmed=box?saved[0]:undefined;source="Cached local face measurements";
+        if(detectorImage!==image)detectorImage.close();
+      }else if(box) {
         try{
-          photo.confirmed=await fromBox(detectorImage,box);
+          photo.confirmed=await fromBox(detectorImage,box,{cache:false});
           if(photo.confirmed){
             const resize=([x,y])=>[x*image.width/detectorImage.width,y*image.height/detectorImage.height];
             photo.confirmed.points=photo.confirmed.points.map(resize);
@@ -93,7 +80,7 @@ async function loadPhotos(selected, regions = []) {
               photo.confirmed.features[key]=photo.confirmed.features[key].map(resize);
           }
         }finally{if(detectorImage!==image)detectorImage.close();}
-        source=photo.confirmed?.source ?? "Übersprungen: Kein eindeutiges Gesicht an der gespeicherten Position";
+        source=photo.confirmed?.source ?? "Skipped: no clear face at the saved position";
         photo.faces=photo.confirmed ? [photo.confirmed] : [];
         if(partial && photo.confirmed && !photo.confirmed.descriptor) {
           const ref=document.createElement("canvas");
@@ -106,16 +93,20 @@ async function loadPhotos(selected, regions = []) {
         if(detectorImage!==image)detectorImage.close();
         photo.faces=await detect(image);
       }
+      signal?.throwIfAborted();
+      photo.policy=photoPolicies.get(file.storyId)||'auto';
+      if(saved===undefined&&file.cacheGroup)await cacheWrite(file.cacheGroup,'faces',measurementKey,photo.faces,epoch);
       log(file.name+" · "+image.width+"×"+image.height+" · "+source+" · "+photo.faces.length+" face(s) · "+Math.round(performance.now()-start)+" ms");
-      stage("Gesichter ausrichten "+decoded.length+"/"+selected.length,decoded.length,selected.length);
-      status.textContent += " · " + photo.faces.length + " Gesichter lokal erkannt";
+      stage("Refining face alignment "+decoded.length+"/"+selected.length,decoded.length,selected.length);
+      status.textContent += " · " + photo.faces.length + " faces refined locally";
     }
-    stage("Erkannte Gesichter den Personen zuordnen");
+    stage("Matching refined faces to the selected person");
     await new Promise(resolve=>requestAnimationFrame(resolve));
     const groups = clusters(decoded);
-    status.textContent = "Faces grouped · " + groups.length + " groups · " + decoded.filter(p=>p.region).length + " face boxes";
-    if (!groups.length) throw Error("Auf diesen Fotos wurden keine Gesichter erkannt.");
-    if(selected.length>1 && groups[0].photos.length<2)throw Error("Wähle mindestens zwei Fotos, auf denen dieselbe Person zu sehen ist.");
+    status.textContent = "Aligning faces for the preview …";
+    if (!groups.length) throw Error("No usable faces were found in these photos.");
+    if(selected.length>1 && groups[0].photos.length<2)throw Error("Choose at least two photos showing the same person.");
+    signal?.throwIfAborted();
     selectGroup(groups[0],decoded,selected.length);
     importedPhotos.forEach(p=>p.image.close());
     importedPhotos=decoded;
@@ -128,27 +119,26 @@ async function loadPhotos(selected, regions = []) {
       const sample=group.photos[Math.floor(group.photos.length/2)]; const face=group.faces[Math.floor(group.faces.length/2)];
       const [x,y,w,h]=face.box;
       preview.getContext("2d").drawImage(sample.image,x*sample.image.width,y*sample.image.height,w*sample.image.width,h*sample.image.height,0,0,160,120);
-      button.append(preview,document.createTextNode(`Person ${index+1} · ${group.photos.length} Fotos`));
+      button.append(preview,document.createTextNode(`Person ${index+1} · ${group.photos.length} photos`));
       button.addEventListener("click",()=>selectGroup(group,decoded,selected.length));
       preview.style.pointerEvents="none"; choices.append(button);
     }
     choices.hidden=!choices.childElementCount; return true;
   } catch (error) {
     decoded.filter(p=>!photos.includes(p)).forEach(p=>p.image.close());
+    if(error.name==='AbortError')throw error;
     log("Error · "+error.message);
     status.textContent = error.message;
     return false;
   } finally {
     play.disabled = photos.length < 2;
-    files.disabled = false;
-    $("film-actions").hidden=photos.length<2;
-    panel.inert = previouslyInert;
+      $("film-actions").hidden=photos.length<2;
   }
 }
 
 function selectGroup(group,decoded,total) {
   const matched=group.photos;
-  status.textContent="Gesicht ausgewählt · "+matched.length+" Fotos werden ausgerichtet …";
+  status.textContent="Person selected · "+matched.length+" photos being aligned …";
 
   matched.forEach((photo,i)=>{
     photo.points=group.faces[i].points;
@@ -164,7 +154,7 @@ function selectGroup(group,decoded,total) {
   play.disabled=false;
   for(const photo of decoded) log(photo.name+" · "+(matched.includes(photo)?"in film":"skipped · no match for the selected person"));
   $("activity").hidden=true;
-  importSummary=matched.length+" von "+total+" photos with this face."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
+  importSummary=matched.length+" of "+total+" Photos dieser Person."; applyEdit(matched,suggested(matched)); if(photos.length>=2 && !matchMedia("(prefers-reduced-motion: reduce)").matches)startPlayback();
 }
 function prepare(p) {
   const [[ax,ay],[bx,by]] = p.points;
@@ -273,10 +263,14 @@ function fitCamera(items){
 }
 function applyEdit(order,selection,restored){
   stopPlayback();
+  $("download").hidden=true;
+  if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;$("download").removeAttribute('href');}
   const chronological=(a,b)=>(a.taken||Infinity)-(b.taken||Infinity)||a.name.localeCompare(b.name);
   pool=order.slice().sort(chronological);
+  for(const photo of pool)if(photo.file.storyId)photoPolicies.set(photo.file.storyId,photo.policy||'auto');
   photos=selection.slice().sort(chronological);
   times=timeline(photos,restored);
+  photos=photos.slice(0,plan.ends.length-1);
   photos.forEach(framePhoto);
   camera=fitCamera(photos);
   for(const p of photos)p.view=fitCamera([p]);
@@ -303,9 +297,11 @@ function applyEdit(order,selection,restored){
   if($("inspector").open)inspect();
   resetStack();if($("selection-options").open)editor(pool,photos,applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
-  status.textContent=(photos.length===1?"Still-image preview · ": "")+(times.length-1)+" Fotos im Film"+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
+  status.textContent=(photos.length===1?"Still-image preview · ": "")+(times.length-1)+" photos in film"+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
   $("empty").hidden=photos.length>0;
   $("film-actions").hidden=photos.length<2;
+  updateFilm({count:photos.length,available:pool.length,seconds:times.at(-1)||0,music:song?.file?.name});
+  renderFilmTimeline(photos,plan,song,bounds()[0]);
   if(photos.length && times.length>1)render(0);else ctx.clearRect(0,0,960,540);
 }
 $("debugSave").onclick=async()=>{
@@ -428,7 +424,7 @@ function render(time){
 let blendCanvas;
 function startPlayback(from=0){
   if(times.length<2)return;
-  stopPlayback();playing=true;play.textContent="Vorschau stoppen";
+  stopPlayback();playing=true;play.textContent="Stop preview";
   const start=performance.now(), [offset,audioEnd]=bounds();
   let clockBase=start,mediaTime=from;
   const audible=Math.min(audioEnd-offset,times.at(-1));
@@ -440,19 +436,19 @@ function startPlayback(from=0){
       mediaTime=elapsed;clockBase=now;
     }
     $("musicSeek").value=Math.round(elapsed*24);
-    $("playhead").style.left=Math.min(100,elapsed/times.at(-1)*100)+"%";
+    updateTimelinePosition(Math.round(elapsed*24),{follow:true});
     if(song && audible>0){
       player.volume=Math.max(0,Math.min(1,(audible-elapsed)/Math.min(1,audible)));
       if(elapsed>=audible)player.pause();
     }
     render(elapsed);
-    const label="Foto "+(shotAt(elapsed)+1)+" von "+photos.length;
+    const label="Photo "+(shotAt(elapsed)+1)+" of "+photos.length;
     if(status.textContent!==label)status.textContent=label;
     if(elapsed<times.at(-1))frame=requestAnimationFrame(tick);else stopPlayback();
   }
   tick(start);
 }
-function stopPlayback(){cancelAnimationFrame(frame);playing=false;player.pause();play.textContent="Vorschau starten";}
+function stopPlayback(){cancelAnimationFrame(frame);playing=false;player.pause();play.textContent="Play preview";}
 play.onclick=()=>playing?stopPlayback():startPlayback();
 $("audition").onclick=()=>{if(photos.length>=2)startPlayback(Number($("musicSeek").value)/24);};
 $("musicSeek").oninput=()=>{
@@ -460,15 +456,27 @@ $("musicSeek").oninput=()=>{
   stopPlayback();
   const time=Number($("musicSeek").value)/24;
   render(time);
-  $("playhead").style.left=time/times.at(-1)*100+"%";
+  updateTimelinePosition(Math.round(time*24));
 };
-function review(){try{if(pool.length)applyEdit(pool,suggested(pool));}catch(e){status.textContent=e.message;}}
+function resetFilm(){
+  stopPlayback();importedPhotos.forEach(photo=>photo.image.close());importedPhotos=[];
+  applyEdit([],[]);
+}
+function updateCatalog(rows){
+  const metadata=new Map(rows.map(row=>[JSON.stringify([row.id,row.additional?.thumbnail?.cache_key]),row]));
+  pool=pool.filter(photo=>{
+    const row=metadata.get(photo.file.cacheKey);if(!row)return false;
+    photo.taken=photo.file.taken=row.taken;if(row.filename)photo.name=row.filename;return true;
+  });
+}
+function reselect(){try{if(pool.length)applyEdit(pool,suggested(pool));}catch(e){status.textContent=e.message;}}
+function review(){if(!libraryUI?.refresh())reselect();}
 $("selection-options").ontoggle=()=>{if($("selection-options").open)editor(pool,photos,applyEdit);};
-for(const id of ["diverse","photo-count","fromDate","toDate","cutStyle","storySeed","storyCount","storyCoverage","storyDiversity","storyBurst","similarPolicy"])$(id).onchange=review;
+for(const id of ["keepMotion","diverse","photo-count","fromDate","toDate","cutStyle","storySeed","storyCount","storyCoverage","storyDiversity","storyBurst","similarPolicy"])$(id).onchange=review;
 for(const id of ["filmSeconds","zoomSeconds"]){
   $(id).onchange=()=>{
     if(!$(id).reportValidity()){$(id).value="";}
-    if(photos.length)applyEdit(pool,photos);
+    if(id==="filmSeconds"&&$("mode").value==="auto")review();else if(photos.length)applyEdit(pool,photos);
   };
 }
 for(const id of ["paperFrame","paperBorder","paperBand"]){
@@ -489,15 +497,20 @@ for(const id of ["syncMode","intensity","accent","structure","adaptiveSpeed","sh
 }
 $("markerFrame").onchange=()=>{editMarker();reschedule();};
 $("regenerate").onclick=()=>{resetMarkers();reschedule();};
-musicUI(()=>{$("mode").value==="auto"?review():reschedule();},log);$("auto").onclick=review;
+musicUI(()=>{$("mode").value==="auto"?review():reschedule();},log);$("auto").onclick=()=>{
+  for(const photo of pool){photo.policy='auto';if(photo.file.storyId)photoPolicies.delete(photo.file.storyId);}
+  review();
+};
 $("bg").oninput=()=>{if(photos.length && !playing)render(0);};
 $("mode").onchange=()=>{const mode=$("mode").value;
-  $("photo-count").disabled=mode==="manual" || mode==="auto";
+  $("photo-count").disabled=["manual","auto","dedup"].includes(mode);
   $("countField").hidden=$("photo-count").disabled;
   $("styleField").hidden=mode!=="auto";
   $("diverse").parentElement.hidden=mode!=="spread";
-  $("count-label").textContent=mode==="recent"?"Neueste Fotos":mode==="manual"?"Alle Fotos im Zeitraum":"Anzahl Fotos";
+  $("count-label").textContent=mode==="recent"?"Latest photos":mode==="manual"?"All photos in date range":"Number of photos";
+  for(const radio of document.querySelectorAll('[name="photoPolicy"]'))radio.checked=radio.value===mode;
   review();};
+for(const radio of document.querySelectorAll('[name="photoPolicy"]'))radio.onchange=()=>{$("mode").value=radio.value;$("mode").dispatchEvent(new Event('change'));};
 async function getDetail(p,attempted,signal){
   if(attempted.has(p))return;
   attempted.add(p);
@@ -535,8 +548,9 @@ $("exportMovie").onclick=async()=>{
   const controls=[...document.querySelectorAll(".controls input,.controls select,.controls button,#play,#exportMovie")].filter(el=>!el.disabled);
   for(const el of controls)el.disabled=true;
   $("shots").inert=true;
+  setExportBusy(true);
   cancel.hidden=false;cancel.disabled=false;
-  cancel.onclick=()=>{controller.abort();cancel.disabled=true;stage("Speichern wird abgebrochen",0,1);};
+  cancel.onclick=()=>{controller.abort();cancel.disabled=true;stage("Canceling export",0,1);};
   const preview=ctx,output=document.createElement("canvas");const scale=Number($("exportScale").value);output.width=960*scale;output.height=540*scale;
   let token="",dest;
   async function send(action,body){
@@ -550,7 +564,7 @@ $("exportMovie").onclick=async()=>{
     const [audioStart,audioEnd]=bounds();
     const options=new URLSearchParams({start:audioStart,duration:times.at(-1),scale});
     if(song)options.set("audio_length",Math.min(audioEnd-audioStart,times.at(-1)));
-    stage("Film wird vorbereitet",0,1);
+    stage("Preparing your film",0,1);
     token=await (await send("start?"+options,song?.file)).text();
     signal.throwIfAborted();
     factor=scale;ctx=output.getContext("2d",{alpha:false,willReadFrequently:true});resetStack();
@@ -573,16 +587,16 @@ $("exportMovie").onclick=async()=>{
       const pixels=ctx.getImageData(0,0,output.width,output.height).data;
       await send("frame?repeat="+repeat,pixels);n+=repeat;
       const speed=n/Math.max(.001,(performance.now()-started)/1000);
-      stage("Film speichern · "+n+"/"+frames+" Bilder · "+speed.toFixed(1)+" fps",n,frames);
+      stage("Save film · "+n+"/"+frames+" frames · "+speed.toFixed(1)+" fps",n,frames);
     }
-    stage("MP4-Datei wird fertiggestellt");
+    stage("Finishing the MP4 file");
     const finished=await send("finish");token="";
-    stage("MP4-Datei wird gespeichert");
-    if(dest){await finished.body.pipeTo(dest,{signal});dest=null;status.textContent="Film gespeichert.";return;}
+    stage("Saving the MP4 file");
+    if(dest){await finished.body.pipeTo(dest,{signal});dest=null;status.textContent="Film saved.";return;}
     const video=await finished.blob();
     if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(video);
-    const link=$("download");link.href=downloadUrl;link.hidden=false;link.click();status.textContent="Film ist zum Download bereit.";
-  }catch(e){status.textContent=signal.aborted?"Speichern abgebrochen.":e.message;log(status.textContent);stage(status.textContent,0,1);}
+    const link=$("download");link.href=downloadUrl;link.hidden=false;link.click();status.textContent="Your film is ready to download.";
+  }catch(e){status.textContent=signal.aborted?"Export canceled.":e.message;log(status.textContent);stage(status.textContent,0,1);}
   finally{
     $("activity").hidden=true;
     if(dest)await dest.abort().catch(()=>{});
@@ -590,9 +604,13 @@ $("exportMovie").onclick=async()=>{
     for(const img of highRes.values())img.close();highRes.clear();
     ctx=preview;factor=1;resetStack();render(0);$("shots").inert=false;cancel.hidden=true;cancel.onclick=null;
     for(const el of controls)el.disabled=false;
+    setExportBusy(false);
   }
 };
 if(core && location.port==="8766"){
   const {setupImport}=await import("./synology.js");
-  setupImport(loadPhotos,files,{log,stage,candidates,finish:()=>{$("activity").hidden=true;},clear:()=>trace.replaceChildren()});
+  startupStage('Restoring your Synology connection …');
+  libraryUI=setupImport(loadPhotos,{log,stage,candidates,reselect,updateCatalog,reset:resetFilm,ready:finishStartup,finish:()=>{$("activity").hidden=true;},clear:()=>trace.replaceChildren()});
 }
+
+if(!core || location.port!=="8766")finishStartup();

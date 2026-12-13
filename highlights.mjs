@@ -66,7 +66,7 @@ export function segment(rows){
       if(row.feature.quality+(row.favorite?.2:0)>scene.best.feature.quality+(scene.best.favorite?.2:0))scene.best=row;
       const progression=compare(row.feature.pixels,scene.members.at(-1).feature.pixels);
       if(row.taken-scene.first.taken<=15000 && gap>=0 && change.localChange &&
-         progression.distance>.035 && scene.members.length<6)scene.members.push(row);
+         progression.distance>.035)scene.members.push(row);
     }
     event.size++;
     row.story={event:event.id,period,scene:scene.id,index,activity:0,score:0,reason:"Similar scene or outside the image budget"};
@@ -131,4 +131,15 @@ export function highlights(input,limit,style,options={}){
     periodUse.set(best.period,(periodUse.get(best.period)||0)+members.length);
   }
   return rows.filter(r=>selected.has(r));
+}
+
+// Collapse static repetitions within a scene while keeping measured changes in a short action sequence.
+export function reduceSimilar(input,{motion=true}={}){
+  const rows=input.filter(row=>row.policy!=="exclude"),chosen=new Set(rows.filter(row=>row.policy==="keep"));
+  const events=segment(rows);
+  for(const event of events)for(const scene of event.scenes){
+    const members=motion&&scene.members.length>1?scene.members:[scene.best];
+    for(const row of members){chosen.add(row);row.story.activity=members.length>1?1:0;row.story.reason=members.length>1?"Changing moment in an action sequence":"Representative of similar photos";}
+  }
+  return rows.filter(row=>chosen.has(row));
 }

@@ -34,3 +34,22 @@ test("Selection is reproducible and never reverses chronology",()=>{
  assert.deepEqual(highlights(rows,20,styles.balanced,{seed:7}).map(r=>r.taken),first);
  assert.deepEqual([...first].sort((a,b)=>a-b),first);
 });
+
+test('Reduce static repetitions while preserving a complete changing action sequence', async()=>{
+ const {reduceSimilar}=await import('../highlights.mjs');
+ const staticPhotos=Array.from({length:5},(_,i)=>shot(1000+i*1000,20,20,20));
+ assert.equal(reduceSimilar(staticPhotos).length,1);
+ const motion=[shot(1,20,20,20)];
+ for(let frame=0;frame<9;frame++){
+  const row=shot(1001+frame*1000,20,20,20);
+  for(let pixel=0;pixel<20;pixel++)row.feature.pixels.set([255,255,255,255],((frame*20+pixel)%160)*4);
+  motion.push(row);
+ }
+ assert.equal(reduceSimilar(motion,{motion:true}).length,motion.length);
+ assert.equal(reduceSimilar(motion,{motion:false}).length,1);
+});
+test('Similar portraits from different days remain separate moments',async()=>{
+ const {reduceSimilar}=await import('../highlights.mjs');
+ const rows=[shot(1,20,20,20),shot(86400001,20,20,20)];
+ assert.deepEqual(reduceSimilar(rows),rows);
+});

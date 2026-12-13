@@ -6,18 +6,18 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  * @returns {TransitionPlan} Ends include the first frame and exclusive film end.
  */
 export function schedule(n,audio,c){
-  if(!n)return {ends:[0],spans:[],zoomStarts:[],fromShots:[],warning:audio?"Noch keine Fotos ausgewählt.":""};
+  if(!n)return {ends:[0],spans:[],zoomStarts:[],fromShots:[],warning:audio?"No photos selected yet.":""};
   let min=Math.max(1,Math.ceil(c.min*fps)), max=Math.max(min,Math.floor(c.max*fps));
   const available=audio?c.end-c.start:Infinity;
   const availableFrames=audio?Math.max(0,Math.floor(available*fps+1e-8)):Infinity;
   let fit="";
   if(audio){
     const least=Math.ceil(availableFrames/max),most=Math.floor(availableFrames/min);
-    fit=n<least ? "Zu wenige Fotos für den ganzen Musikausschnitt: "+(least-n)+" weitere nötig." :
-      n>most ? "Zu viele Fotos für die Mindestdauer: "+(n-most)+" über dem Richtwert." :
-      "Fotoanzahl passt zum Musikausschnitt.";
+    fit=n<least ? "Not enough photos for the entire music excerpt: "+(least-n)+" more needed." :
+      n>most ? "Too many photos for the minimum shot length: "+(n-most)+" above the recommended count." :
+      "The photo count fits the music excerpt.";
     if(n>availableFrames){
-      fit+=" Nur die ersten "+availableFrames+" Fotos passen mit je einem Frame.";
+      fit+=" Only the first "+availableFrames+" photos fit at one frame each.";
       n=availableFrames;
     }
     if(!n)return {ends:[0],spans:[],zoomStarts:[],fromShots:[],warning:fit};
@@ -37,7 +37,7 @@ export function schedule(n,audio,c){
   const total=Math.min(availableFrames,Math.max(n,Math.round(target*fps)));
   let warning=c.max<c.min?"Maximum raised to minimum.":"";
   if(total<min*n || total>max*n){
-    warning="Bilddauer an die verfügbare Filmlänge angepasst.";
+    warning="Shot lengths adjusted to fit the available film duration.";
     min=Math.min(min,Math.floor(total/n));max=Math.max(max,Math.ceil(total/n));
   }
   const rewards=new Map();
@@ -128,16 +128,15 @@ export function drawTimeline(canvas,audio,plan,start){
   ctx.clearRect(0,0,w,h);
   const duration=plan.ends.at(-1)/fps;
   if(!duration || !audio)return;
+  ctx.fillStyle="#edf3e6";ctx.fillRect(0,0,w,h);
   for(let x=0;x<w;x++){
     const row=audio.envelope[Math.floor(10*(start+x/w*duration))];
     if(!row)continue;
-    ctx.fillStyle="#748982";ctx.fillRect(x,h*.48*(1-row[0]),1,Math.max(1,h*.96*row[0]));
-    ctx.fillStyle="#dafa93";ctx.fillRect(x,(1-row[1])*(h-5),1,3);
+    const peak=Math.min(1,Math.max(0,row[0]));
+    ctx.fillStyle="#82a864";ctx.fillRect(x,h/2-h*.4*peak,1,Math.max(1,h*.8*peak));
   }
-  for(const [times,color,height] of [[audio.beats,"#adc3cd",8],[audio.downbeats,"#64caff",18],
-    [plan.zoomStarts.filter((_,i)=>plan.spans[i]>0).map(f=>start+f/fps),"#e982da",h*.8],
-    [audio.sections.map(x=>x[0]),"#ff9b62",h],[plan.ends.slice(1,-1).map(f=>start+f/fps),"#fff",h*.5]]){
+  for(const [events,color,height] of [[audio.beats,"#769cb5",9],[audio.downbeats,"#315f82",h]]){
     ctx.fillStyle=color;
-    for(const t of times)ctx.fillRect((t-start)/duration*w,0,2,height);
+    for(const t of events){const x=(t-start)/duration*w;if(x>=0&&x<w)ctx.fillRect(x,0,1,height);}
   }
 }

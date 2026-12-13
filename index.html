@@ -1,155 +1,102 @@
 <!doctype html>
-<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" sizes="128x128" href="/brand/icon.png">
-<title>Gaudo Face Movie</title>
-<style>
-:root { color-scheme:dark; --base:#151816; --text:#edf0e9; --muted:#aab2ab; --line:#363d37; --accent:#dafa93 }
-* { box-sizing:border-box }
-[hidden] { display:none !important }
-body { margin:0; background:var(--base); color:var(--text); font:15px/1.45 "DM Sans",system-ui,sans-serif }
-header, main { max-width:70rem; margin:auto; padding-inline:clamp(1rem,3vw,3rem) }
-header { display:flex; align-items:center; gap:.6rem; padding-block:.8rem; border-bottom:1px solid var(--line) }
-header img { width:29px; height:29px }
-h1,h2,p { margin:0 }
-h1 { font-size:1.15rem; letter-spacing:-.03em }
-h2 { font-size:1rem; font-weight:650 }
-main { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; align-items:start; padding-bottom:2rem }
-section { min-width:0 }
-.source { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .6rem; padding-block:.8rem; border-bottom:1px solid var(--line) }
-.source h2 { margin-right:.4rem }
-#selection-options { border:0 }
-#selection-options[open] { flex-basis:100% }
-#synology { display:contents }
-#nas-steps { flex-basis:100%; margin-top:.4rem }
-#connection fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:.65rem }
-#connection label { flex:0 1 11rem }
-#connection legend { margin-bottom:.45rem }
-#session { display:flex; align-items:end; flex-wrap:wrap; gap:.45rem }
-#nas-status:not(:empty) { margin-top:.5rem }
-.settings { border-top:1px solid var(--line); padding-top:.8rem }
-.preview h2,.settings h2 { margin-bottom:.65rem }
-.monitor { position:relative; background:#0b0d0c }
-#screen { display:block; width:100%; height:auto; max-height:48vh; object-fit:contain }
-.empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted) }
-.actions,.tools { display:flex; flex-wrap:wrap; align-items:end; gap:.55rem }
-.actions { margin:.65rem 0 }
-#exportMovie { margin-left:auto; background:var(--accent); color:#15200d; border-color:var(--accent) }
-button,input,select { font:inherit }
-button,.pick { display:inline-flex; align-items:center; justify-content:center; min-height:32px; border:1px solid #59615a; border-radius:2px; padding:.25rem .65rem; background:#252b26; color:inherit; font-size:.875rem; line-height:1.3; cursor:pointer }
-button:enabled:hover,.pick:hover { border-color:var(--accent) }
-button:disabled,.pick:has(:disabled) { opacity:.55; cursor:default }
-.pick { position:relative }
-.pick input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
-:focus-visible,.pick:focus-within { outline:2px solid var(--accent); outline-offset:3px }
-input,select { max-width:100%; min-width:0; padding:.3rem .4rem; border:1px solid #5b655b; border-radius:2px; background:#101411; color:inherit }
-input[type=checkbox],progress { accent-color:var(--accent) }
-input[type=color] { height:2rem; width:4rem }
-fieldset { min-width:0; margin:0; padding:0; border:0 }
-legend { padding:0; font-weight:600 }
-.tools label,fieldset label,#session label { display:grid; min-width:0; max-width:100%; gap:.2rem }
-fieldset .toggle { display:flex; align-items:center; gap:.45rem; min-height:32px }
-.tools { margin:.55rem 0 }
-.tools label { flex:1 1 8rem }
-details { border-top:1px solid var(--line) }
-details[open] { padding-bottom:.65rem }
-summary { padding:.55rem 0; cursor:pointer }
-#status,details p,#phase { color:var(--muted) }
-#status,#activity { margin:.6rem 0 }
-progress { display:block; width:100%; height:.4rem }
-a { color:var(--accent) }
-#shots { display:flex; gap:.5rem; overflow:auto }
-#shots article { flex:0 0 145px; padding:.4rem; border:1px solid var(--line) }
-article canvas,article small { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis }
-.face-choice { display:inline-grid; margin:.2rem }
-.face-choice canvas { width:100px }
-pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:14rem; overflow:auto }
-@media(min-width:50.01rem) {
-  .edit-tools { display:grid; grid-template-columns:repeat(2,max-content) minmax(0,1fr); align-items:start }
-  .edit-tools > details { display:contents }
-  .edit-tools > details > summary { grid-row:1; list-style:none; padding:.45rem .8rem; border-bottom:2px solid transparent }
-  .edit-tools > details > summary::-webkit-details-marker { display:none }
-  .edit-tools > details > summary::after { content:"＋"; margin-left:.5rem; color:var(--muted) }
-  .edit-tools > details[open] > summary { border-color:var(--accent); background:#252b26 }
-  .edit-tools > details[open] > summary::after { content:"−" }
-  .edit-tools > details::details-content { display:contents }
-  .edit-tools > details:not([open]) > .tool-body { display:none }
-  .tool-body { grid-row:2; grid-column:1/-1; padding:.65rem 0; border-top:1px solid var(--line) }
-  .tool-body .tools { max-width:48rem }
-}
-@media(max-width:50rem) {
-  main { grid-template-columns:minmax(0,1fr); gap:1rem }
-  .source h2 { flex-basis:100% }
-  .tool-body { padding-bottom:.4rem }
-  input,select { font-size:1rem }
-  #connection label { flex:1 1 12rem }
-}
-@media(pointer:coarse) {
-  button,.pick,summary,fieldset .toggle { min-height:40px }
-}
-</style><header><img src="/brand/icon.png" width="40" height="40" alt=""><h1>Gaudo Filmstudio</h1></header>
-<main><section class="source controls" aria-label="Fotoimport"><h2>Fotos hinzufügen</h2>
-<label class="pick">Vom Gerät auswählen<input id="files" aria-label="Vom Gerät auswählen" type="file" multiple accept="image/*" disabled></label>
-<div id="synology" hidden>
-<button id="start-import" aria-controls="nas-steps" aria-expanded="false">Synology Photos</button>
-<div id="nas-steps" hidden>
-<form id="connection" autocomplete="off"><fieldset><legend>NAS verbinden</legend>
-<label>DSM-Adresse (HTTP oder HTTPS) <input name="nas" type="url" required placeholder="https://nas.example.de:5001"></label>
-<label>Benutzername <input name="account" autocomplete="off" required></label>
-<label>Passwort <input name="password" type="password" autocomplete="off" required></label>
-<label>Einmalcode (optional) <input name="otp" autocomplete="off"></label>
-<label>Bereich <select name="space"><option value="personal">Persönlich</option><option value="team">Gemeinsam</option></select></label>
-<button>Verbinden</button></fieldset></form>
-<div id="session" hidden><label>Person <select id="people"></select></label>
-
-<button id="import">Fotos laden</button> <button id="logout">Abmelden</button></div>
-<p role="status" id="nas-status"></p></div></div>
-<details id="selection-options"><summary>Fotoauswahl</summary><div class="tool-body">
-<div class="tools"><label id="countField" hidden><span id="count-label">Neueste Fotos</span><input id="photo-count" disabled required type="number" min="2" step="1" value="10"></label><label>Auswahl<select id="mode"><option value="auto" selected>Automatisch aus allen Fotos</option><option value="recent">Neueste Fotos</option><option value="spread">Über den Zeitraum verteilt</option><option value="manual">Manuell auswählen</option></select></label><label id="styleField">Filmstil<select id="cutStyle"><option value="balanced">Ausgewogen</option><option value="quiet">Ruhig und kurz</option><option value="action">Mehr Action</option></select></label><label>Aufgenommen ab <input id="fromDate" type="date"></label><label>Aufgenommen bis <input id="toDate" type="date"></label></div><label hidden><input id="diverse" type="checkbox"> Bildinhalte vergleichen (bis zu viermal so viele Vorschauen laden)</label>
-<p>Der Film zeigt die ausgewählten Fotos vom ältesten zum neuesten. Für weitere Fotos den Import erneut starten.</p>
-<button id="auto">Vorgeschlagene Auswahl wiederherstellen</button>
-<div id="face-choices" hidden aria-label="Erkannte Personen"></div>
-<div id="shots"></div></div></details>
+<link rel="stylesheet" href="/studio.css">
+<title>Gaudo · Your film studio</title>
+</head>
+<body>
+<a class="skip-link" href="#workspace">Skip to content</a>
+<svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="i-connect" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="3"/><path d="M8 20h8M12 16v4M7 8h.01M7 12h.01M11 8h6M11 12h6"/></symbol>
+<symbol id="i-photos" viewBox="0 0 24 24"><rect x="5" y="3" width="16" height="16" rx="3"/><path d="M2 7v12a3 3 0 0 0 3 3h12M5 14l4-4 5 5 3-3 4 4"/><circle cx="15" cy="8" r="1.5"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
+<symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/></symbol>
+</defs></svg>
+<div id="startup" class="startup" role="status" aria-live="polite"><div class="startup-card"><img src="/brand/mascot.jpg" width="240" height="240" alt="Gaudo mascot making a film from photos"><h2>Welcome to Gaudo</h2><p>Your memories, brought together.</p><progress aria-label="Starting Gaudo"></progress><p id="startup-message">Opening your film studio …</p><button id="skip-startup" type="button" class="quiet">Open studio now</button></div></div>
+<div class="app-shell">
+<aside class="sidebar">
+<a class="brand" href="#connection" data-go="connection" aria-label="Gaudo film studio, open connection settings"><img src="/brand/icon.png" width="44" height="44" alt=""><span>gaudo<small>YOUR FILM STUDIO</small></span></a>
+<div class="sidebar-intro"><span class="eyebrow">TURN PHOTOS INTO A FILM</span><p>One face.<br>So many memories.</p></div>
+<nav aria-label="Film workflow" class="step-navigation">
+<button type="button" class="step-link" data-step="connection" aria-controls="panel-connection" aria-current="step"><svg class="icon"><use href="#i-connect"/></svg><span><strong>Connection</strong><small id="nav-connection-state">Set up your photo library</small></span><span class="step-number">01</span></button>
+<button type="button" class="step-link" data-step="photos" aria-controls="panel-photos"><svg class="icon"><use href="#i-photos"/></svg><span><strong>Choose photos</strong><small id="nav-photos-state">Find the right moments</small></span><span class="step-number">02</span></button>
+<button type="button" class="step-link" data-step="edit" aria-controls="panel-edit"><svg class="icon"><use href="#i-edit"/></svg><span><strong>Shape your film</strong><small>Style, movement & music</small></span><span class="step-number">03</span></button>
+<button type="button" class="step-link" data-step="export" aria-controls="panel-export"><svg class="icon"><use href="#i-export"/></svg><span><strong>Export</strong><small>Take your film with you</small></span><span class="step-number">04</span></button>
+</nav>
+<div class="sidebar-bottom"><button class="connection-indicator" data-go="connection" type="button"><span class="connection-dot" id="connection-dot"></span><span id="connection-indicator">NAS not connected</span></button><p>Your memories.<br>Your film. On your device.</p></div>
+</aside>
+<main id="workspace" tabindex="-1">
+<header class="workspace-bar"><span>FILM STUDIO <span class="bar-divider">/</span> <strong>New face movie</strong></span><span class="workspace-label">Made with Gaudo</span></header>
+<div class="workspace-content">
+<div class="page-heading"><p class="eyebrow" id="step-caption">STEP 01 OF 04</p><h1 id="step-title" tabindex="-1">Connect your photo library</h1><p id="step-description">Connect your Synology NAS to Gaudo. Your people library in Synology Photos is where your film begins.</p></div>
+<div class="feedback" id="feedback"><p role="status" id="nas-status"></p><p id="status" role="status">Opening your studio …</p><div id="activity" hidden><img class="loading-mascot" src="/brand/mascot.jpg" width="48" height="48" alt=""><div><label role="status" id="phase" for="progress">Ready</label><progress id="progress" max="1" value="0"></progress></div></div></div>
+<div class="workbench">
+<div class="step-content">
+<section id="panel-connection" class="step-panel" aria-labelledby="step-title"><div class="brand-welcome"><img src="/brand/banner.webp" width="1200" height="400" alt="Gaudo Face Movie"></div>
+<div class="card controls" id="synology" hidden>
+<div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-connect"/></svg></span><div><h2>Synology Photos</h2><p>Use the photos on your NAS</p></div><span class="badge" id="connection-badge">Not connected</span></div>
+<div id="nas-steps">
+<form id="connection" autocomplete="off"><fieldset><legend class="sr-only">Connect to Synology Photos</legend><div class="field-grid">
+<label class="full-width">QuickConnect ID or NAS address<input name="nas" type="text" required placeholder="QuickConnect ID or https://my-nas:5001" aria-describedby="nas-address-help"><small id="nas-address-help">For example, my-nas-id or https://192.168.1.20:5001. Sign in with your DSM account.</small></label>
+<label>Username<input name="account" autocomplete="username" required placeholder="Your DSM username"></label>
+<label>Password<input name="password" type="password" autocomplete="off" required placeholder="Your DSM password"></label>
+</div><div class="field-grid connection-options"><label>One-time code (if enabled)<input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from your authenticator app"></label><label>Photo library<select name="space"><option value="personal">Personal space</option><option value="team">Shared space</option></select></label></div>
+<button class="primary" type="submit" id="connect-button">Connect to NAS <svg class="icon"><use href="#i-arrow"/></svg></button><p class="field-note">The connection is saved on this device and reused next time you open Gaudo. Your password is never saved.</p>
+</fieldset></form>
+<div id="connection-session" hidden><div class="success-note"><svg class="icon"><use href="#i-check"/></svg><span>Your photo library is connected.</span></div><dl class="connection-details"><div><dt>Connection</dt><dd id="connected-nas"></dd></div><div><dt>User</dt><dd id="connected-account"></dd></div><div><dt>Space</dt><dd id="connected-space"></dd></div></dl><div class="button-row"><button class="primary" type="button" data-go="photos">Choose photos <svg class="icon"><use href="#i-arrow"/></svg></button><button id="retry-connection" type="button" class="quiet">Check connection</button><button id="logout" type="button" class="quiet">Remove connection</button></div></div>
+</div></div>
+<div id="service-unavailable" class="notice" hidden>Start the local Gaudo application to connect your Synology library.</div>
+<div class="help-note"><strong>What does Gaudo do?</strong><p>Gaudo uses the people identified by Synology Photos and refines the face alignment on your device, bringing your memories together in a film.</p></div>
+<details class="card advanced cache-settings"><summary>Local library cache <span class="badge" id="cache-total">0 KB</span></summary><p class="field-note">Photo catalogs, previews and refined face measurements are stored on this device. Changing the date range or adding music reuses them. Your NAS originals are never changed.</p><label>Preview storage target<select id="cache-limit"><option value="128">128 MB</option><option value="512" selected>512 MB</option><option value="2048">2 GB</option></select></label><p class="field-note">Older previews are removed first when space is needed. Catalog metadata is kept. Usage is an estimate and applies to this browser profile.</p><p id="cache-empty" class="field-note">No people cached yet. Select a person to get started.</p><ul id="cache-people"></ul><button id="cache-clear-all" class="quiet" type="button" disabled>Clear entire library cache</button><p id="cache-status" role="status" class="field-note"></p></details></section>
+<section id="panel-photos" class="step-panel" aria-labelledby="step-title" hidden>
+<div class="card controls"><div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-photos"/></svg></span><div><h2>Add photos</h2><p>Start with at least two photos of the same person.</p></div></div>
+<div class="source-block"><h3>From Synology Photos</h3><div id="nas-connect-prompt"><p>Connect your NAS to choose a person from your photo library.</p><button class="secondary" type="button" id="start-import" data-go="connection">Connect NAS</button></div>
+<div id="session" hidden><label class="sr-only" hidden>Person<select id="people" tabindex="-1"><option value="">Choose a person</option></select></label><label>Find a person<input id="person-search" type="search" placeholder="Search people in Synology Photos" autocomplete="off"></label><div id="person-grid" class="person-grid" aria-label="People in Synology Photos"></div><p id="person-no-results" class="field-note" hidden>No matching people found.</p><button id="person-more" type="button" class="quiet" hidden>Show more people</button><p id="person-library-status" class="field-note" role="status">Choose a person to build their local photo catalog.</p><button id="refresh-library" class="quiet" type="button" disabled>Refresh catalog from NAS</button><button id="import" type="button" class="primary" disabled>Prepare this person’s film</button><p class="field-note">Gaudo suggests moments from the local catalog. Your originals stay on the NAS.</p></div></div>
+<div class="photo-policy"><h3>Which moments should make the film?</h3><div class="policy-options"><label><input type="radio" name="photoPolicy" value="auto" checked><span><strong>Suggested highlights</strong><small>A balanced selection for your film and music.</small></span></label><label><input type="radio" name="photoPolicy" value="manual"><span><strong>All photos, in order</strong><small>Every moment, from oldest to newest.</small></span></label><label><input type="radio" name="photoPolicy" value="dedup"><span><strong>Reduce similar photos</strong><small>Keep one static portrait and preserve movement.</small></span></label></div><label class="toggle"><input id="keepMotion" type="checkbox" checked> Keep changing moments in action sequences</label></div><div class="field-grid date-filters"><label hidden>Photo selection<select id="mode" tabindex="-1"><option value="dedup">Reduce similar photos</option><option value="auto" selected>Automatically choose highlights</option><option value="recent">Most recent photos</option><option value="spread">Spread across the date range</option><option value="manual">Choose all photos yourself</option></select></label><label id="countField" hidden><span id="count-label">Number of photos</span><input id="photo-count" disabled required type="number" min="2" step="1" value="10"></label><label>Taken from<input id="fromDate" type="date"></label><label>Taken until<input id="toDate" type="date"></label></div><label class="toggle" hidden><input id="diverse" type="checkbox"> Compare similar scenes when selecting photos</label><p class="field-note">Date changes filter the local catalog. Only previews that are not already cached need to be loaded.</p></div>
+<details class="card selection-card" id="selection-options" open><summary>Your photo selection <span class="badge" id="selection-count">No photos yet</span></summary><p class="field-note">Your film follows the photos from oldest to newest.</p><p class="empty-selection" id="photo-selection-empty">Once your photos are ready, review the selection here and include or exclude individual moments.</p><div id="face-choices" hidden aria-label="Detected people"></div><div class="gallery-toolbar"><div class="gallery-filters" role="group" aria-label="Filter photo selection"><button type="button" data-gallery-filter="all" aria-pressed="true">All</button><button type="button" data-gallery-filter="selected" aria-pressed="false">In film</button><button type="button" data-gallery-filter="excluded" aria-pressed="false">Not selected</button></div><label>Photo size<input id="gallery-size" type="range" min="110" max="230" value="145" step="5" aria-label="Photo thumbnail size"></label></div><div id="shots" aria-label="Photo selection, grouped chronologically"></div><button id="gallery-more" type="button" class="quiet" hidden>Show more photos</button><button id="auto" type="button" class="quiet" disabled>Restore suggested selection</button></details>
+<div class="step-footer"><p id="photos-next-hint">Prepare at least two matching photos to start shaping your film.</p><button class="primary" type="button" data-go="edit" data-needs-film disabled>Next: Shape your film <svg class="icon"><use href="#i-arrow"/></svg></button></div>
 </section>
-<div id="activity" hidden><label role="status" id="phase" for="progress">Bereit</label> <progress id="progress" max="1" value="0"></progress></div>
-<section class="preview" aria-label="Filmvorschau">
-<h2>Filmvorschau</h2><div class="monitor"><canvas id="screen" width="960" height="540" aria-label="Filmvorschau"></canvas><div class="empty" id="empty"><span>Noch keine Fotos im Film</span></div></div>
-<div class="actions" id="film-actions" hidden><button disabled id="play">Vorschau starten</button><button disabled id="exportMovie">Film speichern</button><button id="cancelExport" hidden>Abbrechen</button><a id="download" hidden download="gaudo-face-movie.mp4">MP4 herunterladen</a></div>
-<p id="scheduleWarning" role="status" hidden></p>
-<p id="status" role="status">Studio wird geladen …</p>
-
-
+<section id="panel-edit" class="step-panel" aria-labelledby="step-title" hidden>
+<div class="notice" data-empty-film>You need some photos before you can shape the film. <button class="text-button" type="button" data-go="photos">Choose photos →</button></div>
+<div class="card timeline-card controls"><div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-photos"/></svg></span><div><h2>Your film at a glance</h2><p>Your photos above, the music below. One shared timeline.</p></div><span class="badge" id="timeline-duration">No photos yet</span></div>
+<p id="timeline-empty" class="empty-selection">Prepare photos from Synology Photos to see your film here. Faces are aligned automatically.</p>
+<div class="timeline-labels"><span><svg class="icon"><use href="#i-photos"/></svg> Photos <small>Automatically aligned</small></span><span><svg class="icon"><use href="#i-music"/></svg> Music <small id="audio-track-name">No music</small></span></div>
+<div class="timeline-scroll" id="timeline-scroll" hidden><div id="timeline-tracks"><div id="timeline-ruler"></div><div id="photo-track" aria-label="Photos on the film timeline"></div><div class="audio-track"><canvas id="musicTimeline" width="1000" height="70" aria-label="Audio track with waveform and beats"></canvas><p id="audio-track-help">Choose a music file to match the cuts to its rhythm.</p></div><i id="playhead" aria-hidden="true"></i><label class="timeline-scrubber"><span class="sr-only">Position in film</span><input id="timeline-track-seek" type="range" min="0" max="0" value="0" disabled></label></div></div>
+<div class="timeline-toolbar"><button id="audition" type="button" disabled><svg class="icon"><use href="#i-play"/></svg> Preview from here</button><output id="timeline-position" aria-live="off">0:00 / 0:00</output><label class="timeline-zoom">Zoom<input id="timeline-zoom" type="range" min="25" max="110" value="55" step="5" aria-label="Timeline zoom"></label></div><label class="sr-only" hidden>Preview position<input id="musicSeek" tabindex="-1" type="range" min="0" max="0" value="0" aria-label="Preview position in the film"></label><p class="field-note timeline-legend"><span class="legend-beat"></span> Beat <span class="legend-downbeat"></span> Downbeat · Click a photo or the audio track to preview that moment.</p></div>
+<div class="card controls"><div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-edit"/></svg></span><div><h2>Style & movement</h2><p>The defaults are a good place to start.</p></div></div>
+<div class="field-grid"><label id="styleField" class="full-width">How should your film feel?<select id="cutStyle"><option value="balanced">Balanced — for most memories</option><option value="quiet">Calm and short — let moments linger</option><option value="action">Lively — more movement and variety</option></select></label><label>Film length in seconds<input id="filmSeconds" type="number" min="0.05" step="any" placeholder="Automatic"></label><label>Zoom duration in seconds<input id="zoomSeconds" type="number" min="0" step="any" placeholder="Automatic"></label></div><p class="field-note">Leave these empty to match the timing to your photos and music. Set zoom duration to 0 for a still frame.</p>
+<details class="advanced"><summary>Adjust the look</summary><fieldset><legend>Movement & background</legend><label class="toggle"><input id="cameraZoom" type="checkbox" checked> Gently zoom into each new photo</label><label class="toggle"><input id="sharpStack" type="checkbox" checked> Keep background photos sharp</label><div class="field-grid"><label>Background color<input id="bg" type="color" value="#000000"></label></div></fieldset><fieldset><legend>Photo frames</legend><label class="toggle"><input id="paperFrame" type="checkbox" checked> White photo frames</label><div class="field-grid"><label>Border width (%)<input id="paperBorder" type="number" min="0" max="15" step="0.5" value="2"></label><label>Extra strip at the bottom (%)<input id="paperBand" type="number" min="0" max="25" step="0.5" value="5"></label></div></fieldset></details></div>
+<div class="card controls"><div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-music"/></svg></span><div><h2>Music for your story</h2><p>Optional. Your film works without music too.</p></div></div><label class="audio-picker">Choose an audio file<input id="music" type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.aiff"></label><p id="songInfo" role="status">No music selected yet</p><button id="silent" type="button" class="quiet">Remove music</button>
+<details class="advanced"><summary>Music excerpt & beat synchronization</summary><div class="field-grid"><label>Music start (seconds)<input id="songStart" type="number" min="0" value="0" step=".1"></label><label>Music end (seconds)<input id="songEnd" type="number" min="0" step=".1" placeholder="End of track"></label></div>
+<fieldset id="musicTools" hidden><legend>Match the cuts to the music</legend><div class="field-grid"><label>Music synchronization<select id="syncMode"><option value="cinematic">Automatically adapt to the music</option><option value="off">No music synchronization</option><option value="beat">Cut on beats</option><option value="downbeat">Cut on downbeats</option><option value="manual">Set cut points manually</option></select></label><label>Minimum shot length (s)<input type="number" id="minShot" min="0" step="0.1" value="0.5"></label><label>Maximum shot length (s)<input type="number" id="maxShot" min="0" step="0.1" value="2"></label><label>Synchronization strength<input type="number" id="intensity" min="0" step="0.1" value="1"></label><label>Accent sensitivity<input type="number" id="accent" min="0" step="0.1" value="1"></label><label>Music section weight<input type="number" id="structure" min="0" step="0.1" value="1"></label></div><label class="toggle"><input id="adaptiveSpeed" type="checkbox" checked> Adapt transition speed to the music</label><div class="field-grid" id="markerEditor" hidden><label>Cut point<input id="markerIndex" type="number" value="1" min="1"></label><label>Frame number (24 fps)<input id="markerFrame" type="number" min="1"></label></div><button id="regenerate" type="button">Recalculate cut points</button></fieldset></details></div>
+<details class="card advanced controls"><summary>Fine-tune automatic selection</summary><p class="field-note">Optional controls for more precise selection.</p><div class="field-grid"><label>Target photo count<input id="storyCount" type="number" min="1" placeholder="Automatic"></label><label>Selection variant<input id="storySeed" type="number" value="0" step="1"></label><label>Spread photos across the date range<input id="storyCoverage" type="range" min="0" max="1" step=".05" value=".65"></label><label>Prefer different events<input id="storyDiversity" type="range" min="0" max="1" step=".05" value=".7"></label><label>Include more moments from action sequences<input id="storyBurst" type="range" min="0" max="1" step=".05" value=".62"></label><label>Similar photos<select id="similarPolicy"><option value="avoid">Avoid repetitions</option><option value="allow">Allow similar scenes</option></select></label><label>When the music is shorter<select id="shortage"><option value="trim">Shorten the film and fade the music</option><option value="hold">Hold photos until the music ends</option></select></label><label>Transitions between photos<select id="storyTransition"><option value="cut">Straight cut</option><option value="adaptive">Gentle dissolve</option><option value="morph">Face morph when suitable</option></select></label></div></details>
+<details class="card advanced controls" id="inspector"><summary>Review & save the film plan</summary><p class="field-note">Saves the order and cut points, not the photos. Prepare the matching photos before loading a saved plan.</p><div class="button-row"><button id="savePlan" type="button">Save film plan</button><label class="pick">Load film plan<input id="loadPlan" type="file" accept=".json"></label></div><ol id="storySlots"></ol></details>
+<div class="step-footer"><button class="quiet" type="button" data-go="photos">← Back to photos</button><button class="primary" type="button" data-go="export" data-needs-film disabled>Next: Export <svg class="icon"><use href="#i-arrow"/></svg></button></div>
 </section>
-<section class="settings controls"><h2>Film bearbeiten</h2><div class="edit-tools"><details name="film-tool"><summary>Dauer und Übergänge</summary><div class="tool-body"><div class="tools">
-<label>Filmlänge (Sekunden)<input id="filmSeconds" type="number" min="0.05" step="any" placeholder="Automatisch"></label>
-<label>Zoomdauer (Sekunden)<input id="zoomSeconds" type="number" min="0" step="any" placeholder="Automatisch"></label>
-</div><p>Bei automatischer Filmlänge bleibt jedes Foto höchstens zwei Sekunden im Film, inklusive Übergang. Die Musik klingt in der letzten Sekunde aus. Mit Zoomdauer 0 bleibt der Bildausschnitt fest.</p><details><summary>Expertenmodus</summary><div class="tool-body">
-<fieldset><legend>Story preferences</legend><div class="tools">
-<label>Target photos<input id="storyCount" type="number" min="1" placeholder="Automatic"></label>
-<label>Alternative seed<input id="storySeed" type="number" value="0" step="1"></label>
-<label>Period coverage<input id="storyCoverage" type="range" min="0" max="1" step=".05" value=".65"></label>
-<label>Event diversity<input id="storyDiversity" type="range" min="0" max="1" step=".05" value=".7"></label>
-<label>Burst frequency<input id="storyBurst" type="range" min="0" max="1" step=".05" value=".62"></label>
-<label>Similar images<select id="similarPolicy"><option value="avoid">Avoid repeats</option><option value="allow">Allow similar scenes</option></select></label>
-<label>Audio shortage policy<select id="shortage"><option value="trim">Shorten and fade</option><option value="hold">Extend holds to song end</option></select></label>
-<label>Transition style<select id="storyTransition"><option value="cut">Hard cut</option><option value="adaptive">Adaptive dissolve</option><option value="morph">Landmark morph when reliable</option></select></label>
-<label>Export resolution<select id="exportScale"><option value="2">Full HD</option><option value="4">4K UHD</option></select></label>
-</div></fieldset><fieldset><legend>Übergangseffekte</legend>
-<label class="toggle"><input id="sharpStack" type="checkbox" checked> Hintergrundfotos scharf zeichnen</label>
-<label class="toggle"><input id="cameraZoom" type="checkbox" checked> Auf das neue Foto zoomen</label>
-</fieldset><div class="tools">
-</div><fieldset><legend>Fotorahmen</legend>
-<label class="toggle"><input id="paperFrame" type="checkbox" checked> Weißer Rahmen</label>
-<div class="tools"><label>Randbreite (%)<input id="paperBorder" type="number" min="0" max="15" step="0.5" value="2"></label>
-<label>Zusatzstreifen unten (%)<input id="paperBand" type="number" min="0" max="25" step="0.5" value="5"></label></div>
-</fieldset><div class="tools"><label>Hintergrundfarbe<input id="bg" type="color" value="#000000"></label>
-</div></div></details></div></details><details name="film-tool"><summary>Musik</summary><div class="tool-body"><div class="tools">
-<label>Audio file<input id="music" type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.aiff"></label><button id="silent">Musik entfernen</button>
-</div><div class="tools"><label>Musik ab (Sekunden)<input id="songStart" type="number" min="0" value="0" step=".1"></label>
-<label>Musik bis (Sekunden)<input id="songEnd" type="number" min="0" step=".1" placeholder="Titelende"></label>
-</div><p id="songInfo">Keine Musik ausgewählt</p><fieldset id="musicTools" hidden><legend>Music synchronization</legend><div class="tools"><label>Mode<select id="syncMode"><option value="cinematic">Cinematic Adaptive</option><option value="off">Off</option><option value="beat">Beat Sync</option><option value="downbeat">Downbeat Sync</option><option value="manual">Manual</option></select></label><label>Minimum shot (s)<input type="number" id="minShot" min="0" step="0.1" value="0.5"></label><label>Maximum shot (s)<input type="number" id="maxShot" min="0" step="0.1" value="2"></label><label>Sync intensity<input type="number" id="intensity" min="0" step="0.1" value="1"></label><label>Accent sensitivity<input type="number" id="accent" min="0" step="0.1" value="1"></label><label>Section weight<input type="number" id="structure" min="0" step="0.1" value="1"></label></div><label><input id="adaptiveSpeed" type="checkbox" checked> Adaptive transition speed</label><div style="position:relative"><canvas id="musicTimeline" width="1000" height="90" style="display:block;width:100%;background:#141817" aria-label="Audio and transition timeline"></canvas><i id="playhead" aria-hidden="true" style="position:absolute;inset-block:0;left:0;border-left:2px solid #ffd168;pointer-events:none"></i></div><label>Preview position<input id="musicSeek" type="range" min="0" max="0" value="0" aria-label="Preview frame"></label><button id="audition" type="button">Preview from here</button><small>Waveform · green energy · short ticks beats · blue downbeats · orange sections · white cuts · pink zoom starts</small><div class="tools" id="markerEditor" hidden><label>Cut number<input id="markerIndex" type="number" value="1" min="1"></label><label>Completion frame (24 fps)<input id="markerFrame" type="number" min="1"></label></div><button id="regenerate">Regenerate schedule</button></fieldset></div></details>
-
-</div></section>
-<details><summary>Debug test data</summary><p>Draw test images directly from the selected Synology person album without importing a movie. Dates in Photo selection apply.</p><div class="tools"><label>Photos<input id="debugCount" type="number" min="1" max="250" value="250"></label><label>Seed<input id="debugSeed" type="number" min="0" max="4294967295" value="42"></label><button id="debugDirect">Random sample from Synology</button><button id="debugSave">Sample loaded photos</button></div><p id="debugStatus" role="status"></p></details>
-<details id="inspector"><summary>Story timeline</summary><button id="savePlan">Save timeline</button> <label class="pick">Load timeline<input id="loadPlan" type="file" accept=".json"></label><ol id="storySlots"></ol></details>
-<details><summary>Aktivitätsprotokoll</summary><pre id="trace" style="max-height:14rem;overflow:auto;white-space:pre-wrap"></pre></details>
-</main><script src="models/exifr.js"></script><script src="models/face-api.min.js"></script><script type="module" src="movie.js"></script></html>
+<section id="panel-export" class="step-panel" aria-labelledby="step-title" hidden>
+<div class="notice" data-empty-film>You need at least two matching photos to export a film. <button class="text-button" type="button" data-go="photos">Choose photos →</button></div>
+<div class="card controls"><div class="card-heading"><span class="icon-tile"><svg class="icon"><use href="#i-export"/></svg></span><div><h2>Your film as an MP4</h2><p>To share, keep and watch all over again.</p></div></div><label>Video quality<select id="exportScale"><option value="2">Full HD · 1920 × 1080 — recommended</option><option value="4">4K UHD · 3840 × 2160</option></select></label><p class="field-note">Full HD suits most screens. 4K needs more time and storage.</p><dl class="export-summary"><div><dt>Photos in film</dt><dd id="export-photo-count">None yet</dd></div><div><dt>Film length</dt><dd id="export-duration">—</dd></div><div><dt>Music</dt><dd id="export-music">No music</dd></div><div><dt>File format</dt><dd>MP4 · 24 fps</dd></div></dl><button disabled id="exportMovie" type="button" class="primary export-button"><svg class="icon"><use href="#i-export"/></svg> Save film</button><button id="cancelExport" type="button" hidden>Cancel export</button><a id="download" class="download-link" hidden download="gaudo-face-movie.mp4">Download MP4 again <svg class="icon"><use href="#i-export"/></svg></a><p class="field-note">Keep this window open during export. Your film is saved directly on your device.</p></div><div class="step-footer"><button class="quiet" type="button" data-go="edit">← Back to editing</button></div>
+</section>
+</div>
+<aside class="preview-dock" aria-label="Filmvorschau">
+<div class="preview-heading"><h2>Your film preview</h2><span class="badge" id="preview-count">No photos yet</span></div><div class="monitor"><canvas id="screen" width="960" height="540" aria-label="Preview of your face movie"></canvas><div class="empty" id="empty"><img class="empty-mascot" src="/brand/mascot.jpg" width="100" height="100" alt=""><strong>Your story starts here.</strong><p>Add your photos and watch<br>your memories come to life.</p></div></div><div class="preview-footer"><div class="actions" id="film-actions" hidden><button disabled id="play" type="button"><svg class="icon"><use href="#i-play"/></svg> Play preview</button></div><p id="preview-hint">Your preview appears once your photos are ready.</p></div><p id="scheduleWarning" class="notice" role="status" hidden></p>
+<div class="guide-card"><span class="eyebrow">THREE SIMPLE STEPS</span><ol><li><span>1</span><div><strong>Choose your photos</strong><p>One person, many moments.</p></div></li><li><span>2</span><div><strong>Make the film your own</strong><p>With movement and optional music.</p></div></li><li><span>3</span><div><strong>Take your memories with you</strong><p>Save as a film and share.</p></div></li></ol></div>
+</aside>
+</div>
+<details class="support-tools controls"><summary>Help & diagnostics</summary><p>If something goes wrong, the activity log and diagnostic tools are available here.</p><details><summary>Activity log</summary><pre id="trace"></pre></details><details><summary>Development test data</summary><p>Creates a local test package from the selected person’s photos. This is not needed to make a film.</p><div class="field-grid"><label>Photo count<input id="debugCount" type="number" min="1" max="250" value="250"></label><label>Random seed<input id="debugSeed" type="number" min="0" max="4294967295" value="42"></label></div><div class="button-row"><button id="debugDirect" type="button">Sample photos from Synology</button><button id="debugSave" type="button">Save prepared photos as a test package</button></div><p id="debugStatus" role="status"></p></details></details>
+</div>
+</main>
+</div>
+<script src="models/face-api.min.js"></script>
+<script type="module" src="workflow.js"></script>
+<script type="module" src="cache-settings.js"></script>
+<script type="module" src="movie.js"></script>
+</body>
+</html>

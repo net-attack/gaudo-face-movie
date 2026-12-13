@@ -1,0 +1,122 @@
+"""Exercise session persistence against a fake DSM, with an isolated user profile.
+Usage: python tests/connection.py /absolute/path/to/gaudo
+"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+TOKEN = 'test-session-not-for-the-browser'
+PASSWORD = 'password-must-not-be-persisted'
+origin = 'http://127.0.0.1:8766'
+state = {'expired': False, 'logins': 0, 'teams': []}
+class DSM(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def do_POST(self):
+        params = urllib.parse.parse_qs(self.rfile.read(int(self.headers['content-length'])).decode())
+        api, method = params.get('api', [''])[0], params.get('method', [''])[0]
+        if method == 'login':
+            assert params['passwd'] == [PASSWORD]
+            state['logins'] += 1
+            result = {'success': True, 'data': {'sid': TOKEN}}
+        elif state['expired']:
+            result = {'success': False, 'error': {'code': 119}}
+        elif params.get('_sid') != [TOKEN]:
+            result = {'success': False, 'error': {'code': 106}}
+        else:
+            state['teams'].append(api.startswith('SYNO.FotoTeam'))
+            result = {'success': True, 'data': {'list': [{'id': 42, 'name': 'Testperson', 'item_count': 4}]}}
+        data = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+def call(path, payload=None, with_origin=True):
+    headers = {'Content-Type': 'application/json'}
+    if with_origin:
+        headers['Origin'] = origin
+    request = urllib.request.Request(origin+path, data=json.dumps(payload or {}).encode(), headers=headers)
+    with urllib.request.urlopen(request, timeout=15) as response:
+        raw = response.read().decode()
+        assert TOKEN not in raw and PASSWORD not in raw, 'Session secret exposed to browser'
+        return json.loads(raw)
+
+binary = str(Path(sys.argv[1]).resolve())
+with tempfile.TemporaryDirectory(prefix='gaudo-connection-test-') as folder:
+    env = dict(os.environ, GAUDO_CONFIG_DIR=folder)
+    dsm = ThreadingHTTPServer(('127.0.0.1', 0), DSM)
+    threading.Thread(target=dsm.serve_forever, daemon=True).start()
+    nas = f'http://127.0.0.1:{dsm.server_port}'
+    process = None
+    def start():
+        global process
+        process = subprocess.Popen([binary, '--no-browser'], env=env, stdout=subprocess.DEVNULL)
+        for attempt in range(100):
+            if process.poll() is not None:
+                raise RuntimeError('Gaudo exited at startup; is port 8766 already in use?')
+            try:
+                return call('/api/connection')
+            except OSError:
+                time.sleep(.1)
+        raise RuntimeError('Gaudo did not start')
+    def stop():
+        if process and process.poll() is None:
+            process.terminate()
+            process.wait(timeout=15)
+    try:
+        assert start() == {'connected': False}
+        try:
+            call('/api/connection', with_origin=False)
+            raise AssertionError('Cross-origin connection access was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 403
+        result = call('/api/synology', {'nas': nas, 'team': True, 'operation': {'kind': 'login', 'account': 'tester', 'password': PASSWORD, 'otp': ''}})
+        assert result['connected'] and result['team'] and result['connection_id']
+        try:
+            call('/api/synology', {'connection_id': 'stale-connection', 'operation': {'kind': 'people', 'offset': 0}})
+            raise AssertionError('Stale connection generation was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 409
+        file = Path(folder)/'connection.json'
+        assert TOKEN in file.read_text() and PASSWORD not in file.read_text()
+        if os.name != 'nt':
+            assert stat.S_IMODE(file.stat().st_mode) == 0o600
+            assert stat.S_IMODE(Path(folder).stat().st_mode) == 0o700
+        # No browser token, address or space is required for subsequent API calls.
+        assert call('/api/synology', {'operation': {'kind': 'people', 'offset': 0}})['list'][0]['id'] == 42
+        stop()
+        assert start()['connected']
+        assert state['logins'] == 1, 'Restart required a new password login'
+        assert call('/api/synology', {'nas': 'https://wrong-host.invalid', 'team': False, 'sid': 'forged', 'operation': {'kind': 'people', 'offset': 0}})['list']
+        assert all(state['teams']), 'Browser was able to switch the saved photo space'
+        state['expired'] = True
+        try:
+            call('/api/synology', {'operation': {'kind': 'people', 'offset': 0}})
+            raise AssertionError('Expired session accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code == 401
+        assert not file.exists() and not call('/api/connection')['connected']
+        state['expired'] = False
+        call('/api/synology', {'nas': nas, 'operation': {'kind': 'login', 'account': 'tester', 'password': PASSWORD, 'otp': ''}})
+        # Removing the local connection works even if the NAS is unreachable.
+        dsm.shutdown()
+        assert call('/api/synology', {'operation': {'kind': 'logout'}}) == {'connected': False}
+        assert not file.exists()
+        stop()
+        assert start() == {'connected': False}
+        print('Connection tests passed: persistence, no browser token, private permissions, expiry, offline removal.')
+    finally:
+        stop()
+        dsm.server_close()

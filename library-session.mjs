@@ -1,0 +1,62 @@
+import {getCatalog,saveCatalog,cachedValue,cacheEpoch} from './library-cache.mjs';
+// Metadata and image preparation are separate. Range/music changes reuse this metadata snapshot.
+export class PersonLibrary {
+  constructor({group,expected,request,progress=()=>{},refreshAfter=15*60*1000}){
+    Object.assign(this,{group,expected,request,progress,refreshAfter});this.controller=new AbortController();this.rows=null;this.task=null;
+  }
+  abort(){this.controller.abort();}
+  async catalog({refresh=false}={}){
+    this.controller.signal.throwIfAborted();
+    if(this.rows&&!refresh)return this.rows;
+    if(this.task)return this.task;
+    const saved=await getCatalog(this.group);
+    const valid=saved?.complete&&(!Number.isFinite(this.expected)||saved.expected===this.expected);
+    if(valid&&!refresh){
+      this.rows=saved.items;
+      this.progress({cached:true,loaded:this.rows.length,total:this.rows.length});
+      if(Date.now()-saved.updatedAt>this.refreshAfter)this.fetchCatalog().catch(error=>{if(error.name!=='AbortError')this.progress({cached:true,offline:true,loaded:this.rows.length,total:this.rows.length});});
+      return this.rows;
+    }
+    try{return await this.fetchCatalog();}
+    catch(error){
+      if(error.name==='AbortError'||error.sessionExpired||!saved?.complete)throw error;
+      this.rows=saved.items;this.progress({cached:true,offline:true,loaded:this.rows.length,total:this.rows.length});return this.rows;
+    }
+  }
+  async fetchCatalog(){
+    if(this.task)return this.task;
+    const epoch=cacheEpoch(this.group),signal=this.controller.signal;
+    this.task=(async()=>{
+      const rows=[],seen=new Set();
+      for(let offset=0;;){
+        signal.throwIfAborted();
+        const result=await this.request({kind:'items',offset,limit:100,descending:true,indexed:offset===0,expected:this.expected},false,signal);
+        if(!Array.isArray(result.list))throw Error('Synology returned an invalid photo catalog.');
+        const before=seen.size;
+        for(const row of result.list)if(!seen.has(row.id)){seen.add(row.id);rows.push({...row,taken:Number(row.time)*1000});}
+        this.progress({cached:false,loaded:rows.length,total:this.expected||rows.length});
+        if(result.indexed||result.list.length<100)break;
+        if(seen.size===before)throw Error('The Synology catalog changed while loading. Please try again.');
+        offset+=result.list.length;
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      signal.throwIfAborted();this.rows=rows;
+      await saveCatalog(this.group,rows,{expected:this.expected,epoch});return rows;
+    })();
+    try{return await this.task;}finally{this.task=null;}
+  }
+  async preview(item,size='m'){
+    const thumb=item.additional?.thumbnail,revision=String(thumb?.cache_key??'');
+    return cachedValue(this.group,'preview',JSON.stringify([item.id,revision,size]),async()=>{
+      this.controller.signal.throwIfAborted();
+      return this.request({kind:'image',id:Number(thumb?.unit_id??item.id),cache_key:revision,size},true,this.controller.signal);
+    });
+  }
+  async prefetch(rows,count=6){
+    for(const item of rows.slice(0,count)){
+      this.controller.signal.throwIfAborted();
+      const size=item.additional?.thumbnail?.sm==='none'?'m':'sm';
+      try{await this.preview(item,size);}catch(error){if(error.name==='AbortError'||error.sessionExpired)throw error;}
+    }
+  }
+}

@@ -1,3 +1,5 @@
+mod connection;
+mod quickconnect;
 mod debug;
 mod export;
 mod runtime;
@@ -8,7 +10,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use reqwest::{Client, Url};
+use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::Write;
@@ -16,9 +18,10 @@ use std::{process::Stdio, time::Duration};
 
 #[derive(Deserialize)]
 struct Request {
+    #[serde(default)]
     nas: String,
     #[serde(default)]
-    sid: String,
+    connection_id: String,
     #[serde(default)]
     team: bool,
     operation: Operation,
@@ -66,36 +69,46 @@ fn fail(message: &str) -> Failure {
     (StatusCode::BAD_REQUEST, message.into())
 }
 
+fn local_request(headers:&HeaderMap)->Result<(),Failure>{
+    let host=headers.get("host").and_then(|v|v.to_str().ok()).unwrap_or("");
+    if !matches!(host,"localhost:8766"|"127.0.0.1:8766") || headers.get("origin").and_then(|v|v.to_str().ok())!=Some(format!("http://{host}").as_str()) {
+        return Err((StatusCode::FORBIDDEN,"Open the local Gaudo studio.".into()));
+    }
+    Ok(())
+}
+
 async fn api(
     State(client): State<Client>,
     headers: HeaderMap,
     Json(r): Json<Request>,
 ) -> Result<Response, Failure> {
-    let host = headers
-        .get("host")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let origin = headers
-        .get("origin")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if !matches!(host, "localhost:8766" | "127.0.0.1:8766") || origin != format!("http://{host}") {
-        return Err(fail("Open the local studio on port 8766."));
+    local_request(&headers)?;
+    let is_login=matches!(&r.operation,Operation::Login{..});
+    let is_logout=matches!(&r.operation,Operation::Logout);
+    let (base,sid,team,source,account)=if is_login {
+        let source=r.nas.trim().to_owned();
+        let base=quickconnect::resolve(&client,&source).await.map_err(|error|fail(&error))?;
+        let account=match &r.operation{Operation::Login{account,..}=>account.clone(),_=>unreachable!()};
+        (base,String::new(),r.team,source,account)
+    }else{
+        let saved=connection::read().map_err(|_|fail("The saved connection could not be read."))?
+            .ok_or((StatusCode::UNAUTHORIZED,"Connect your Synology NAS first.".into()))?;
+        if !r.connection_id.is_empty() && r.connection_id!=saved.connection_id {
+            return Err((StatusCode::CONFLICT,"The Synology connection changed. Select the person again.".into()));
+        }
+        (quickconnect::direct(&saved.nas).map_err(|error|fail(&error))?,saved.sid,saved.team,saved.source,saved.account)
+    };
+    // Removing a connection also works when the NAS is offline.
+    if is_logout {
+        connection::clear(&sid).map_err(|_|fail("The saved connection could not be removed."))?;
+        tokio::spawn(async move {
+            let _=client.post(base.join("/webapi/entry.cgi").unwrap()).form(&[
+                ("api","SYNO.API.Auth"),("method","logout"),("version","6"),("session","Gaudo"),("_sid",&sid)
+            ]).timeout(Duration::from_secs(5)).send().await;
+        });
+        return Ok(([("cache-control","no-store")],Json(serde_json::json!({"connected":false}))).into_response());
     }
-    let base = Url::parse(&r.nas).map_err(|_| fail("Invalid DSM address."))?;
-    if !matches!(base.scheme(), "http" | "https")
-        || base.host().is_none()
-        || !base.username().is_empty()
-        || base.password().is_some()
-        || base.path() != "/"
-        || base.query().is_some()
-        || base.fragment().is_some()
-    {
-        return Err(fail(
-            "Enter the HTTP or HTTPS address of DSM with its port and no path.",
-        ));
-    }
-    let prefix = if r.team { "SYNO.FotoTeam" } else { "SYNO.Foto" };
+    let prefix = if team { "SYNO.FotoTeam" } else { "SYNO.Foto" };
     let mut params = Vec::<(&str, String)>::new();
     let image = matches!(
         &r.operation,
@@ -190,11 +203,11 @@ async fn api(
         }
     };
     if method != "login" {
-        if r.sid.is_empty() {
+        if sid.is_empty() {
             return Err(fail("Sign in again."));
         }
         if !image {
-            params.push(("_sid", r.sid.clone()));
+            params.push(("_sid", sid.clone()));
         }
     }
     params.extend([
@@ -206,7 +219,7 @@ async fn api(
     let request = if image {
         client
             .get(endpoint)
-            .header("cookie", format!("id={}", r.sid))
+            .header("cookie", format!("id={}", sid))
             .query(&params)
     } else {
         client.post(endpoint).form(&params)
@@ -219,6 +232,10 @@ async fn api(
             StatusCode::NOT_FOUND,
             "Preview unavailable (HTTP 404).".into(),
         ));
+    }
+    if response.status()==StatusCode::UNAUTHORIZED {
+        let _=connection::clear(&sid);
+        return Err((StatusCode::UNAUTHORIZED,"Your Synology session has expired. Please sign in again.".into()));
     }
     if !response.status().is_success() {
         return Err(fail(&format!(
@@ -258,7 +275,8 @@ async fn api(
     if method != "login" && result["success"] == false
         && matches!(result["error"]["code"].as_u64(), Some(106 | 107 | 119))
     {
-        return Err((StatusCode::UNAUTHORIZED, "Your DSM session has expired. Sign in again.".into()));
+        let _=connection::clear(&sid);
+        return Err((StatusCode::UNAUTHORIZED, "Your Synology session has expired. Please sign in again.".into()));
     }
     if result["success"] != true || image {
         return Err(fail(&format!(
@@ -266,9 +284,17 @@ async fn api(
             result["error"]["code"]
         )));
     }
+    if is_login {
+        let token=result["data"]["sid"].as_str().filter(|sid|!sid.is_empty()).ok_or_else(||fail("Synology did not return a session."))?;
+        let connection_id=runtime::nonce::<16>().map_err(|_|fail("Could not create a connection identifier."))?
+            .iter().map(|b|format!("{b:02x}")).collect::<String>();
+        let saved=connection::SavedConnection{source,nas:base.to_string(),account,team,sid:token.to_owned(),connection_id};
+        connection::save(&saved).map_err(|_|fail("The connection could not be saved on this device."))?;
+        return Ok(([("cache-control","no-store")],Json(saved.public())).into_response());
+    }
     if let Some((person, expected, from_time, to_time, candidate_limit, descending)) = catalog_lookup {
         let input = serde_json::json!({"person":person, "expected":expected, "from":from_time, "to":to_time, "limit":candidate_limit,"recent":descending,
-            "space":if r.team {"shared"}else{"personal"}, "nas_host":base.host_str(),
+            "space":if team {"shared"}else{"personal"}, "nas_host":base.host_str(),
             "live":result["data"]["list"]});
         let catalog = tokio::task::spawn_blocking(move || -> Option<Value> {
             let mut child = std::process::Command::new("/home/don/repos/synopticon/.venv/bin/python")
@@ -358,6 +384,14 @@ async fn main() {
         .build()
         .unwrap();
     let app = Router::new()
+        .route("/library-cache.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-cache.mjs"))}))
+        .route("/library-session.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-session.mjs"))}))
+        .route("/person-picker.js",get(||async{([("content-type","text/javascript")],include_str!("../../person-picker.js"))}))
+        .route("/cache-settings.js",get(||async{([("content-type","text/javascript")],include_str!("../../cache-settings.js"))}))
+        .route("/brand/mascot.jpg",get(||async{([("content-type","image/jpeg")],include_bytes!("../../brand/mascot.jpg").as_slice())}))
+        .route("/studio.css",get(||async{([("content-type","text/css")],include_str!("../../studio.css"))}))
+        .route("/workflow.js",get(||async{([("content-type","text/javascript")],include_str!("../../workflow.js"))}))
+        .route("/film-timeline.js",get(||async{([("content-type","text/javascript")],include_str!("../../film-timeline.js"))}))
         .route("/face-geometry.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../face-geometry.mjs")) }))
         .merge(export::routes()).merge(debug::routes())
         .route("/photo-cache.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../photo-cache.mjs")) }))
@@ -518,6 +552,8 @@ async fn main() {
                 )
             }),
         )
+        .route("/api/connection", post(connection::status))
+        .route("/api/connection/refresh", post(connection::refresh))
         .route("/api/synology", post(api))
         .route("/api/synopticon/faces", post(synopticon_faces))
         .with_state(client);

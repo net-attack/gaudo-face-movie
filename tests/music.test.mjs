@@ -29,7 +29,7 @@ test("Manual edits survive regeneration and bound extreme markers",()=>{
 });
 
 test("Music bounds cap explicit duration and report photo capacity",()=>{
-  for(const [n,message] of [[1,/Zu wenige/],[4,/passt/],[15,/Zu viele/],[150,/ersten 96/]]){
+  for(const [n,message] of [[1,/Not enough/],[4,/fits/],[15,/Too many/],[150,/first 96/]]){
     const p=schedule(n,audio,{...config,duration:20,end:4.01});
     assert.equal(p.ends.at(-1),96);
     assert.equal(p.ends.length,Math.min(n,96)+1);

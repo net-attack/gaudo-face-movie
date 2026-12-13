@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='gaudo portable test ') as folder:
         with tarfile.open(archive) as tar:
             tar.extractall(temp, filter='data')
     app = next(temp.glob('gaudo-*'))
-    env = dict(os.environ, PATH=str(temp/'no-tools'), GAUDO_MUSIC_CACHE=str(temp/'cache'))
+    env = dict(os.environ, PATH=str(temp/'no-tools'), GAUDO_MUSIC_CACHE=str(temp/'cache'), GAUDO_CONFIG_DIR=str(temp/'config'))
     assert 'Gaudo' in subprocess.check_output([str(app/f'gaudo{ext}'), '--version'], env=env, text=True)
     process = subprocess.Popen([str(app/f'gaudo{ext}'), '--no-browser'], cwd=temp, env=env)
     origin = 'http://127.0.0.1:8766'
