@@ -20,9 +20,12 @@ jobs:
         with:
           python-version: '3.11'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - run: node --test tests/*.test.mjs
       - run: python tests/semantic_analysis.py
       - run: python tests/lan_bridge.py
+      - run: cargo build --locked --release --target wasm32-unknown-unknown
       - run: cargo test --locked --manifest-path server/Cargo.toml
       - run: cargo build --locked --manifest-path server/Cargo.toml
       - run: python tests/connection.py server/target/debug/gaudo
