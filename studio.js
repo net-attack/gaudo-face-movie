@@ -182,6 +182,7 @@ function renderGallery(){
         const name=document.createElement('small');name.textContent=photo.name;name.title=photo.name;
         const date=document.createElement('small');date.textContent=photo.taken?new Date(photo.taken).toLocaleDateString('en',{day:'numeric',month:'short'}):'Date unknown';
         card.append(label,name,date);
+        if(photo.file.semanticLabels?.length){const labels=document.createElement('small');labels.className='semantic-labels';labels.textContent='Local AI: '+photo.file.semanticLabels.map(item=>item.label).join(' · ');labels.title='Model suggestions, not verified NAS tags';card.append(labels);}
         const resolution=document.createElement('small'),size=photo.file.sourceResolution;resolution.textContent=size?'Original: '+size.width.toLocaleString('en')+' × '+size.height.toLocaleString('en'):'Original resolution unknown';card.append(resolution);
         const faceButton=document.createElement('button');faceButton.type='button';faceButton.className='reset-photo';faceButton.dataset.icon='face';faceButton.textContent='Choose face…';
         faceButton.onclick=()=>window.dispatchEvent(new CustomEvent('gaudo:reviewface',{detail:{storyId:photo.file.storyId}}));card.append(faceButton);
@@ -207,9 +208,9 @@ function renderGallery(){
 $("gallery-size").oninput=()=>$("shots").style.setProperty('--photo-size',$("gallery-size").value+'px');
 export function musicUI(change,log){
   let generation=0,requestController;
-  function clear(){requestController?.abort();finishTask('music');resetMarkers();$('musicTools').hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute('src');song=null;$('audio-track-name').textContent='No music';$('export-music').textContent='No music';}
+  function clear(){requestController?.abort();finishTask('music');resetMarkers();$('musicTools').hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute('src');song=null;window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent='No music';$('export-music').textContent='No music';}
   function install(metadata,file){
-    song={...metadata,file};$('audio-track-name').textContent=file.name;$('export-music').textContent=file.name;$('musicTools').hidden=false;player.src=URL.createObjectURL(file);$('songStart').value=0;$('songEnd').value='';
+    song={...metadata,file};window.dispatchEvent(new Event('gaudo:musicchange'));$('audio-track-name').textContent=file.name;$('export-music').textContent=file.name;$('musicTools').hidden=false;player.src=URL.createObjectURL(file);$('songStart').value=0;$('songEnd').value='';
     $('songInfo').textContent=file.name+' · '+metadata.backend+(metadata.device?' · '+metadata.device.toUpperCase():'')+' · '+metadata.duration.toFixed(1)+' s · '+(metadata.warning?'Beat analysis unavailable · even cuts':metadata.beats.length?Math.round(metadata.bpm)+' BPM · '+metadata.beats.length+' beats':'Even cuts · no steady beat detected');
     change();
   }

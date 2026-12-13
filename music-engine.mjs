@@ -52,7 +52,7 @@ export function schedule(n,audio,c){
   const rhythmic=audio && c.mode!=="off" && audio.beats.length>1;
   const adaptive=rhythmic && c.mode==="cinematic";
   const capacity=n*max/fps;
-  let target=c.duration || (pacing&&c.shortage!=="hold"?Math.min(available,n*pacing.seconds):(available<=capacity ? available : n*(rhythmic?(min*.25+max*.75):max)/fps));
+  let target=c.duration || (["repeat","chorus"].includes(c.shortage)?available:(pacing&&c.shortage!=="hold"?Math.min(available,n*pacing.seconds):(available<=capacity ? available : n*(rhythmic?(min*.25+max*.75):max)/fps)));
   if(audio && !c.duration && available>capacity){
     if(c.shortage==="hold")target=available;
     else if(c.shots&&!pacing){

@@ -157,3 +157,19 @@ Music synchronization derives the automatic minimum shot length and highlight bu
 Mosaics avoid adjacent reuse of the same photo by default, including corner contact and mixed-size collage tiles. Disable **Avoid the same photo touching itself** to favor unrestricted matching. Unresolved neighboring repeats are reported when no alternative is available.
 
 In face confirmation, press **1–9** to use a numbered face immediately, **Enter/N** for the next eligible photo, **S** to skip and **Left Arrow** to go back. The actions stay above the photo. **Cutting pace** in automatic music synchronization offers steady beats, musical accents and half-beat subdivisions; this changes cut density without changing the song BPM.
+
+## Whole-song photo stories
+
+Under **Music for your story → Song coverage**, the default shows selected photos once and fades the music when they finish. **Whole song — reuse photos, keep cuts fast** fills the excerpt by reusing photos at the musical pace. **Whole song — repeat chorus picture motifs** also reuses picture sequences in recurring section candidates; recognized recurring lyric lines can refine these motifs. **Hold photos longer** remains available. The photo gallery stays unique, even when the timeline reuses a photo. Saved version-two film plans can preserve these repeated occurrences.
+
+## Experimental song text and photo context
+
+Open **Experimental · song stories & local photo labels** in the editing step. Analysis uses the selected person's date-filtered NAS catalog, including cached previews, available descriptions, tags and location names. Local Whisper provides speech recognition when timed lyrics are unavailable. A multilingual CLIP text encoder compares recognized lyrics and an optional theme with local image features. Category suggestions are cached locally and shown in the gallery; they do not change NAS metadata.
+
+By default, matching applies only to recurring lyric lines or chorus candidates and keeps capture order within repeated blocks. For a freer or humorous montage, disable the capture-order option and choose **Playful** matching. Stronger settings reject weak associations. Unmatched lines retain the normal story; visual scores are model suggestions, not verified meaning or probabilities. Metaphors and unclear singing may not produce useful matches.
+
+**Online song identification and timed lyrics** is optional and off by default. If enabled, Gaudo reads ID3 tags and can verify the song using a locally generated Shazam audio fingerprint. It then searches LRCLIB for timed lyrics with a compatible title, artist and duration. Timed text is preferred; missing or untimed text falls back to local speech recognition. The source and identification method are shown, with a timing offset for recordings that differ slightly. Shazam access uses an unofficial client and may become unavailable. No API key is required for the implemented lookup path.
+
+Without online lookup, song analysis and image matching stay local. With online lookup enabled, song metadata and optionally the audio fingerprint are sent to the lookup services; photos are never sent. Public model weights are downloaded only on explicit first analysis, up to about 450 MB depending on which models are needed. Models are then reused offline. CPU inference requires no CUDA and the portable build needs no separate Python installation. Models support German, English and other model-supported languages; recognition quality varies.
+
+The AI panel shows the local analysis cache size and model storage. Its clear action removes derived image/speech results and browser-side AI results while retaining models, photo previews and face alignment. Clearing a person through the general cache settings also removes that person's native image features. Model sources, pinned revisions and licenses are listed in [the AI model notice](packaging/AI-MODELS.txt).

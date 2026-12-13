@@ -110,3 +110,11 @@ export async function trimCache(maxBytes=512*1024*1024){
   }
   announce();
 }
+
+// Remove AI-derived results while preserving the person's catalog, thumbnails and face alignment.
+export async function clearAssetKinds(kinds,group){
+ const db=await databases(),tx=db.transaction(['groups','assets'],'readwrite'),assets=tx.objectStore('assets'),groups=tx.objectStore('groups'),removed=new Map();
+ await new Promise((resolve,reject)=>{const request=assets.openCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve();return;}const row=cursor.value;if((!group||row.group===group)&&kinds.includes(row.kind)){removed.set(row.group,(removed.get(row.group)||0)+(row.bytes||0));cursor.delete();}cursor.continue();};});
+ for(const [id,size] of removed){const info=await result(groups.get(id));if(info)groups.put({...info,assetBytes:Math.max(0,(info.assetBytes||0)-size)});}
+ await complete(tx);announce();
+}

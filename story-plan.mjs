@@ -3,13 +3,15 @@ export function photoKey(p){
   return JSON.stringify([p.file?.storyId??p.name,p.taken??null,p.file?.size??0]);
 }
 export function restoreTimeline(doc,pool,audio){
-  if(doc?.version!==1 || doc.fps!==24 || JSON.stringify(doc.audio)!==JSON.stringify(audio))
+  if(! [1,2].includes(doc?.version) || doc.fps!==24 || JSON.stringify(doc.audio)!==JSON.stringify(audio))
     throw Error("Load the same soundtrack and audio segment before restoring this timeline.");
   const byKey=new Map(pool.filter(p=>p.policy!=="exclude").map(p=>[photoKey(p),p]));
-  if(!Array.isArray(doc.photos) || !doc.photos.length || new Set(doc.photos).size!==doc.photos.length)
+  const repeated=doc.version===2&&['repeat','chorus','semantic'].includes(doc.plan?.sequenceMode);
+  if(!Array.isArray(doc.photos) || !doc.photos.length || (!repeated&&new Set(doc.photos).size!==doc.photos.length))
     throw Error("Invalid or repeated photo reference.");
-  const photos=doc.photos.map(key=>byKey.get(key));
-  if(photos.some(p=>!p) || pool.some(p=>p.policy==="keep" && !photos.includes(p)))
+  const originals=doc.photos.map(key=>byKey.get(key));
+  const photos=repeated?originals.map(photo=>photo?({...photo,sourcePhoto:photo}):undefined):originals;
+  if(photos.some(p=>!p) || pool.some(p=>p.policy==="keep" && !originals.includes(p)))
     throw Error("The referenced photos or required selections do not match this library.");
   const plan=doc.plan,n=photos.length;
   if(!plan || !Array.isArray(plan.ends) || plan.ends.length!==n+1 || plan.ends[0]!==0 ||
@@ -24,7 +26,7 @@ export function restoreTimeline(doc,pool,audio){
        !slot || slot.start!==start || slot.end!==end || !Number.isInteger(slot.blend) || slot.blend<0 ||
        slot.blend>end-start || !["cut","dissolve","morph"].includes(slot.transition))
       throw Error("Invalid shot at position "+(i+1));
-    if(i && (photos[i].taken||Infinity)<(photos[i-1].taken||Infinity))throw Error("Photos must be chronological.");
+    if(!repeated && i && (photos[i].taken||Infinity)<(photos[i-1].taken||Infinity))throw Error("Photos must be chronological.");
   }
   if(audio && plan.ends.at(-1)>Math.floor((audio.end-audio.start)*24+1e-8))throw Error("Timeline exceeds the soundtrack.");
   return {photos,plan};

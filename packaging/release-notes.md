@@ -1,27 +1,16 @@
-Gaudo alpha.7 improves Face Movie pacing and live Face Mosaic optimization.
+Gaudo alpha.8 adds whole-song photo stories and experimental lyric-aware matching.
 
-- Add review keyboard shortcuts (1–9, Enter/N, S and Left Arrow) and move the face-review actions above the photo.
-- Offer automatic, steady, accent-driven and half-beat cutting pace. Dense rhythmic tracks use additional musical accents without changing the detected BPM.
-- Follow detected beats with an automatic minimum shot duration instead of a fixed half-second floor. Music-aware highlights select enough photos for the rhythm; short selections trim the music unless holding photos is explicitly requested.
-- Avoid placing the same photo next to itself by default, checking edges, corners and mixed-size collage neighbors. Keep every selected source and report conflicts when alternatives are insufficient.
-- Build a target portrait entirely from a Synology person's photos, using a regular grid or mixed-size collage. No target overlay is added.
-- Plot live similarity improvements by refinement pass, including the requested quality goal and total gain; keep the curve after stopping.
-- Adaptively refine poorly matched mosaic regions using cropped spatial color features and luminance edges. Watch live previews and stop at any point to keep the best result. Refinement has no configured tile or pass limit, grows resolution automatically within the 80 megapixel canvas budget and clearly reports unmet quality goals.
-- Export mosaics from NAS originals as HEIC or JPEG, with a configurable file-size limit that defaults to 30 MB. The imaging runtime is bundled.
-- Choose an adaptive highlight recommendation (Compact, Balanced or Detailed), a custom photo count, or all photos. Remove the old fixed shortlist and short-film duration limits.
-- Set minimum original dimensions or reject face upscaling for video exports.
-- Use direct Synology photo links, fullscreen preview, original-resolution manual face alignment and a stronger optional face scan with a remembered automatic-retry setting.
-- Reuse cached catalogs immediately; check recent changes before rebuilding, preserve cache ordering and show progress in one activity banner.
-- Prepare mosaic source analysis automatically when selecting a person or changing the date range; reuse cached analysis.
-- Pick mosaic targets from a date-sortable photo grid or a target-only upload; zoom and pan in fullscreen with visible-area detail loading.
-- Show concurrent jobs as separate progress rows and distinguish cached mosaic analysis from new work.
-- Accept Synology originals wrapped in single-photo ZIP downloads without re-encoding them.
-- Exclude camera RAW files before project selection and original download.
-- Add Light, Dark and Auto appearance modes, with a saved preference and live system-theme switching.
-- Show face-refinement progress in a photo overlay and notifications as animated bubbles.
-- Keep selected music visible before photos are loaded and fall back to CPU analysis when CUDA is unavailable.
-- Refresh the Gaudo artwork, action icons and running-mouse loading animation.
+- Keep the default: show selected photos once, then fade out the soundtrack.
+- Fill the whole song with reused photos at the musical pace. Optionally repeat picture motifs in recurring chorus sections, including recurring timed lyrics when available.
+- Reuse the bounded original-photo cache for repeated video shots, and defer AI-driven timeline changes until an active export finishes.
+- Keep unique photos in the gallery while giving repeated timeline occurrences independent camera and transition state. Save and restore repeated film plans.
+- Opt in to local Whisper speech recognition and multilingual CLIP image/text matching. Analyze the selected person's date-filtered NAS catalog, cache image features and local category suggestions, and prefer confident visual matches.
+- Keep capture order within repeat blocks by default, or allow a freer music story. Apply matching only to recurring lyrics / chorus candidates or to the whole track. Conservative, balanced and playful matching strengths are available.
+- Optionally identify the song from its audio fingerprint with Shazam and fetch timed lyrics from LRCLIB before transcription. This online option is off by default. Metadata/fingerprints leave the device only when enabled; photos remain local.
+- Validate the matched track's duration, show the lyrics source and support a timing offset. Untimed or missing lyrics fall back to local speech recognition instead of fabricated timings.
+- Reuse Synology descriptions, tags and location names as additional local matching hints. Generated labels remain local; no NAS metadata is changed.
+- Show concurrent analysis progress, support cancellation, display recognized text for review and clear the AI analysis cache separately from downloaded models and prepared photos.
 
-Portable downloads include the native application, face models, music/video tools and the imaging runtime. No separate Python or FFmpeg installation is required. HEIC viewing depends on the viewer installed on your device. Mosaic canvases are limited to 80 megapixels. This remains an alpha.
+The local AI runtime is included. Model weights are downloaded only on explicit first use (up to about 450 MB, depending on the models needed). CPU inference works without CUDA. After model download, local transcription and image matching work offline. Recognition, timing and visual associations remain experimental; uncertain or unavailable matches use the normal photo story.
 
-Downloads are provided for Windows x64, Linux x86_64 and macOS Apple Silicon ARM64. The Mac build is an experimental alpha without automated runtime tests, Apple Developer signing or notarization.
+Portable downloads: Windows x64, Linux x86_64 and macOS Apple Silicon ARM64. The Mac build remains experimental, without automated runtime tests, Apple Developer signing or notarization. This is an alpha release.

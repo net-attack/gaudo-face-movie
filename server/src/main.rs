@@ -1,3 +1,4 @@
+mod semantic;
 mod mosaic;
 mod updates;
 mod connection;
@@ -171,7 +172,7 @@ async fn api(
                 ),
                 (
                     "additional",
-                    r#"["thumbnail","person","resolution","orientation"]"#.into(),
+                    r#"["thumbnail","person","resolution","orientation","description","tag","gps","address"]"#.into(),
                 ),
             ]);
             if filtered {
@@ -449,10 +450,13 @@ async fn main() {
         .route("/workflow.js",get(||async{([("content-type","text/javascript")],include_str!("../../workflow.js"))}))
         .route("/film-timeline.js",get(||async{([("content-type","text/javascript")],include_str!("../../film-timeline.js"))}))
         .route("/face-geometry.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../face-geometry.mjs")) }))
-        .merge(export::routes()).merge(debug::routes()).merge(mosaic::routes())
+        .merge(export::routes()).merge(debug::routes()).merge(mosaic::routes()).merge(semantic::routes())
         .route("/photo-cache.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../photo-cache.mjs")) }))
         .route("/story-plan.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../story-plan.mjs")) }))
         .route("/highlights.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../highlights.mjs")) }))
+        .route("/semantic-story.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../semantic-story.mjs"))}))
+        .route("/semantic-story.js",get(||async{([("content-type","text/javascript")],include_str!("../../semantic-story.js"))}))
+        .route("/music-story.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../music-story.mjs"))}))
         .route("/music-engine.mjs", get(|| async { ([("content-type","text/javascript")],include_str!("../../music-engine.mjs")) }))
         .route(
             "/brand/banner.webp",

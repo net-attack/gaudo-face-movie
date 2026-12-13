@@ -1,0 +1,26 @@
+Optional AI song stories
+
+Model weights are downloaded only when the user explicitly starts analysis.
+The application ships the local inference runtime, not the model weights.
+
+Image encoder: OpenAI CLIP ViT-B/32, quantized ONNX conversion by Xenova.
+MIT license. https://huggingface.co/Xenova/clip-vit-base-patch32
+Pinned revision: 6b7c523703ae26e39be4b03774966f8571c7f523
+Original model: https://github.com/openai/CLIP
+
+Multilingual text encoder: sentence-transformers/clip-ViT-B-32-multilingual-v1.
+Apache-2.0 license. https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1
+Pinned revision: 58edf8cada9e398793dca955574a48cbb7f18be2
+
+Fallback speech recognition: OpenAI Whisper base, CTranslate2 conversion by SYSTRAN.
+MIT license. https://huggingface.co/Systran/faster-whisper-base
+Pinned revision: ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+Original model: https://github.com/openai/whisper
+
+Optional online services (off by default):
+LRCLIB: timed song text, https://lrclib.net/docs
+Shazam fingerprint recognition via the unofficial ShazamIO client,
+https://github.com/shazamio/ShazamIO
+Only song metadata and an audio fingerprint are sent for identification.
+Photos are never sent to these services. Service availability is not guaranteed;
+local speech recognition and normal photo stories remain available.

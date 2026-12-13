@@ -27,3 +27,6 @@ https://github.com/net-attack/gaudo-face-movie
 Third-party notices are in the licenses folder.
 
 Face Mosaic: choose Face Mosaic in the project selector. Render from Synology originals using a regular grid or variable-size collage. HEIC is the default output with a configurable 30 MB maximum; JPEG is also available. The imaging runtime is included in runtime/imaging. No separate Python or image codec installation is needed for export. HEIC viewing support depends on your installed viewer.
+
+Song coverage: the default shows photos once and fades the music. Whole-song modes reuse photos at the musical pace, with optional recurring chorus motifs.
+Experimental local song stories use Whisper and CLIP. The included runtime downloads up to about 450 MB of model weights only when you explicitly start local analysis. Audio, photos, transcripts and generated labels are processed and cached on this device. The result is a suggestion, not verified image metadata. Multilingual text matching supports German, English and other model-supported languages. Optional online lookup can identify songs using Shazam audio fingerprints and retrieve timed lyrics from LRCLIB; it is off by default. Metadata/fingerprints are sent only when enabled; photos remain local. Missing timed lyrics fall back to local speech recognition.

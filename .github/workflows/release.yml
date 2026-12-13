@@ -55,6 +55,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then binary=server/target/x86_64-pc-windows-msvc/release/gaudo.exe; else binary=server/target/release/gaudo; fi
+          python tests/semantic_analysis.py
           python tests/connection.py "$binary"
           python tests/mosaic_export.py "$binary"
       - name: Install browser test tools
@@ -73,6 +74,7 @@ jobs:
           path: artifacts/ui
       - run: python -m PyInstaller --noconfirm packaging/analyzer.spec
       - run: python -m PyInstaller --noconfirm packaging/imaging.spec
+      - run: python -m PyInstaller --noconfirm packaging/semantic.spec
       - run: python packaging/build.py
       - run: python packaging/smoke.py
         if: runner.os != 'macOS'

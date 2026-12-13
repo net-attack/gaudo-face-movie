@@ -1,3 +1,8 @@
+import {originalBitmap} from './original-photo.js';
+import {semanticSettings} from './semantic-story.js';
+import {arrangeSemantic} from './semantic-story.mjs';
+import {musicSequence,uniquePhotos,sourcePhoto} from './music-story.mjs';
+import {musicPacing} from './music-engine.mjs';
 import {meetsVideoResolution,meetsRenderedResolution} from "./photo-quality.mjs";
 import {reviewFaces} from "./face-review.js";
 import {confirmedGroup} from "./face-identity.mjs";
@@ -108,7 +113,7 @@ async function loadPhotos(selected, regions = [], signal) {
     choices.replaceChildren();
     choices.hidden=!choices.childElementCount; return true;
   } catch (error) {
-    decoded.filter(p=>!photos.includes(p)).forEach(p=>p.image.close());
+    decoded.filter(p=>!photos.some(item=>sourcePhoto(item)===p)).forEach(p=>p.image.close());
     if(error.name==='AbortError')throw error;
     showStatus(error.message,{error:true});
     log("Error · "+error.message);
@@ -257,10 +262,24 @@ function applyEdit(order,selection,restored,qualitySkipped=0){
   const quality=$('photoQuality').value,scale=Number($('exportScale').value);
   if(quality!=='allow'){
     const passed=selection.filter(p=>quality==='source'?meetsVideoResolution(p.file.sourceResolution,scale):Boolean(p.file.sourceResolution));
+    if(restored&&passed.length!==selection.length)throw Error('The saved timeline contains photos below the current quality setting. Adjust quality or regenerate the timeline.');
     qualitySkipped+=selection.length-passed.length;selection=passed;
   }
-  photos=selection.slice().sort(chronological);
-  times=timeline(photos,restored);
+  const selectedSources=uniquePhotos(selection).sort(chronological);
+  const [musicStart,musicEnd]=bounds();
+  const sequence=restored?{photos:selection.slice(),mode:restored.sequenceMode||'once',repeated:selection.length-selectedSources.length}:musicSequence(selectedSources,song,{refrains:semanticSettings().refrains,shortage:$('shortage').value,start:musicStart,end:musicEnd,duration:$('filmSeconds').valueAsNumber,mode:$('syncMode').value,pace:$('cutPace').value,feel:$('cutStyle').value,min:$('minShot').valueAsNumber,max:$('maxShot').valueAsNumber,accent:$('accent').valueAsNumber});
+  const semantic=semanticSettings();
+  if(!restored&&song&&semantic.story){
+    const timing=musicPacing(song,{start:musicStart,end:musicEnd,mode:$('syncMode').value,pace:$('cutPace').value,feel:$('cutStyle').value,min:$('minShot').valueAsNumber,max:$('maxShot').valueAsNumber,accent:$('accent').valueAsNumber});
+    const full=['repeat','chorus','hold'].includes($('shortage').value);
+    const duration=Math.min(musicEnd-musicStart,$('filmSeconds').valueAsNumber>0?$('filmSeconds').valueAsNumber:full?Infinity:sequence.photos.length*(timing?.seconds||2));
+    const eligible=pool.filter(photo=>quality==='allow'||(quality==='source'?meetsVideoResolution(photo.file.sourceResolution,scale):Boolean(photo.file.sourceResolution)));
+    const provisionalTimes=timeline(sequence.photos);sequence.photos=sequence.photos.slice(0,plan.ends.length-1);sequence.framePlan=plan;
+    const arranged=arrangeSemantic(sequence.photos,eligible,semantic.story,{start:musicStart,duration,scope:semantic.scope,chronological:semantic.chronological,allowReuse:['repeat','chorus'].includes($('shortage').value),includeAll:$('mode').value==='manual',times:provisionalTimes.map(time=>musicStart+time)});
+    sequence.photos=arranged.photos;sequence.mode=['repeat','chorus'].includes(sequence.mode)?sequence.mode:'semantic';sequence.semanticMatches=arranged.matched;
+  }
+  photos=sequence.photos;
+  times=timeline(photos,restored||sequence.framePlan);plan.sequenceMode=sequence.mode;plan.repeatedPhotos=sequence.repeated;plan.semanticMatches=sequence.semanticMatches||0;
   photos=photos.slice(0,plan.ends.length-1);
   photos.forEach(framePhoto);
   camera=fitCamera(photos);
@@ -290,15 +309,15 @@ function applyEdit(order,selection,restored,qualitySkipped=0){
     for(let i=0;i<photos.length;i++){
       const p=photos[i];let zoom=p.opening.zoom;
       if($('cameraZoom').checked)for(let j=i;j<photos.length&&j<=p.coveredAt;j++)zoom=Math.max(zoom,photos[j].opening.zoom,photos[j].target.zoom);
-      if(!meetsRenderedResolution(p,zoom,scale))rejected.add(p);
+      if(!meetsRenderedResolution(p,zoom,scale))rejected.add(sourcePhoto(p));
     }
-    if(rejected.size)return applyEdit(order,selection.filter(p=>!rejected.has(p)),undefined,qualitySkipped+rejected.size);
+    if(rejected.size)return applyEdit(order,selection.filter(p=>!rejected.has(sourcePhoto(p))),undefined,qualitySkipped+rejected.size);
   }
   $('quality-summary').textContent=quality==='allow'?'All original resolutions are allowed. Set a minimum to avoid upscaling low-resolution photos.':(qualitySkipped?qualitySkipped+' photos excluded by the minimum quality setting. ':'Minimum quality is active. Only qualifying photos are included. ')+(quality==='face'?'Faces are checked at the maximum zoom used while their photo is visible. ':'Original dimensions are checked against the selected video resolution. ')+((!photos.length)?'Try a lower minimum or a wider date range.':'');
   if($("inspector").open)inspect();
-  resetStack();if($("selection-options").open)editor(pool,photos,applyEdit);
+  resetStack();if($("selection-options").open)editor(pool,uniquePhotos(photos),applyEdit);
   play.disabled=$("exportMovie").disabled=photos.length<2;
-  status.textContent=(photos.length===1?"Still-image preview · ": "")+(times.length-1)+" photos in film"+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
+  status.textContent=(sequence.repeated?photos.length+' shots · '+selectedSources.length+' unique photos · '+sequence.repeated+' reused · ':photos.length===1?"Still-image preview · ": "")+(sequence.repeated?"":(times.length-1)+" photos in film")+(times.length?" · "+times.at(-1).toFixed(1)+" s":"");
   $("empty").hidden=photos.length>0;
   $("film-actions").hidden=photos.length<2;
   updateFilm({count:photos.length,available:pool.length,seconds:times.at(-1)||0,music:song?.file?.name});
@@ -327,7 +346,7 @@ $("debugSave").onclick=async()=>{
       samples.push({bytes:Array.from(new Uint8Array(await blob.arrayBuffer())),details:{
         name:p.name,taken:p.taken,width:p.image.width,height:p.image.height,
         points:p.points,features:p.features,alignmentConfidence:p.alignmentConfidence,alignmentDiagnostics:p.alignmentDiagnostics,region:p.region,measured:p.measured,world:p.world,
-        view:p.view,opening:p.opening,story:p.story,selected:photos.includes(p)
+        view:p.view,opening:p.opening,story:p.story,selected:photos.some(item=>sourcePhoto(item)===p)
       }});
     }
     const settings=Object.fromEntries(["cameraZoom","sharpStack","paperFrame","paperBorder","paperBand","cutStyle","syncMode","cutPace","storyTransition"].map(id=>{
@@ -364,7 +383,7 @@ function inspect(){
 $("inspector").ontoggle=()=>{if($("inspector").open)inspect();};
 $("savePlan").onclick=()=>{
   if(!photos.length)return;
-  const doc={version:1,fps:24,audio:audioIdentity(),photos:photos.slice(0,plan.ends.length-1).map(photoKey),plan};
+  const doc={version:['repeat','chorus','semantic'].includes(plan.sequenceMode)?2:1,fps:24,audio:audioIdentity(),photos:photos.slice(0,plan.ends.length-1).map(photoKey),plan};
   const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
   link.download="gaudo-timeline.json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
@@ -372,6 +391,7 @@ $("loadPlan").onchange=async()=>{
   try{
     const file=$("loadPlan").files[0];if(!file)return;
     const saved=restoreTimeline(JSON.parse(await file.text()),pool,audioIdentity());
+    if(['repeat','chorus'].includes(saved.plan.sequenceMode))$('shortage').value=saved.plan.sequenceMode;
     applyEdit(pool,saved.photos,saved.plan);
   }catch(error){status.textContent=error.message;}finally{$("loadPlan").value="";}
 };
@@ -472,7 +492,7 @@ function updateCatalog(rows){
 }
 function reselect(){try{if(pool.length)applyEdit(pool,suggested(pool));}catch(e){status.textContent=e.message;}}
 function review(){try{if(!libraryUI?.refresh())reselect();}catch(error){showStatus(error.message,{error:true});}}
-$("selection-options").ontoggle=()=>{if($("selection-options").open)editor(pool,photos,applyEdit);};
+$("selection-options").ontoggle=()=>{if($("selection-options").open)editor(pool,uniquePhotos(photos),applyEdit);};
 for(const id of ["keepMotion","highlightStrategy","highlightDensity","highlightCount","photoQuality","diverse","photo-count","fromDate","toDate","cutStyle","storySeed","storyCount","storyCoverage","storyDiversity","storyBurst","similarPolicy"])$(id).onchange=review;
 for(const id of ["filmSeconds","zoomSeconds"]){
   $(id).onchange=()=>{
@@ -521,14 +541,14 @@ async function getDetail(p,attempted,signal){
   const ratio=($("sharpStack").checked?p.stackZoom:p.view.zoom)*factor*(p.faceScale||1)/eyeDistance;
   if(ratio<=1)return;
   const width=Math.max(1,Math.ceil(p.image.width*ratio)),height=Math.max(1,Math.ceil(p.image.height*ratio));
-  const sources=p.file.exportSources ? p.file.exportSources(width,height) : [async()=>p.file];
+  const sources=p.file.exportSources ? [()=>originalBitmap(p.file,signal),...p.file.exportSources(width,height)] : [async()=>p.file];
   for(const load of sources){
     let bitmap;
     try{
       signal.throwIfAborted();
       const blob=await load(signal);
       if(!blob)throw Error("Image unavailable");
-      bitmap=await createImageBitmap(blob);
+      bitmap=blob instanceof ImageBitmap?blob:await createImageBitmap(blob);
       const aspect=bitmap.width/bitmap.height;
       if(Math.abs(aspect/(p.image.width/p.image.height)-1)>.02)
         throw Error("Image proportions differ from the aligned preview");
@@ -631,4 +651,6 @@ window.addEventListener('gaudo:reviewface',async event=>{
   finally{reviewingFace=false;}
 });
 
+window.addEventListener('gaudo:semanticready',()=>{const labels=new Map(semanticSettings().labels.map(image=>[image.key,image.labels]));for(const photo of pool)if(labels.has(photo.file.storyId))photo.file.semanticLabels=labels.get(photo.file.storyId);if(pool.length&&document.getElementById('project-mode').value==='movie')reschedule();});
+window.addEventListener('gaudo:semanticcleared',()=>{for(const photo of pool)delete photo.file.semanticLabels;});
 window.addEventListener('gaudo:projectchange',()=>{stopPlayback();if(document.getElementById('project-mode').value==='movie'&&photos.length)applyEdit(pool,photos);});

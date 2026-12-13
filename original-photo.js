@@ -5,6 +5,7 @@ export async function originalBitmap(file,signal){
  if(isRawPhoto(file))throw Error('Camera RAW originals are not used. Choose a rendered photo instead.');
  const key=file.storyId||file;
  let blob=cached.get(key);
+ if(blob){cached.delete(key);cached.set(key,blob);}
  if(!blob){
   const load=file.loadOriginal||file.exportSources?.(2400,2400)?.[0];
   blob=load?await load(signal):file;

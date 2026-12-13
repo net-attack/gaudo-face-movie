@@ -19,7 +19,7 @@ export function setupImport(loadPhotos, debug) {
   const message = document.querySelector("#nas-status");
   const importButton = document.querySelector("#import");
   let nas, team, sid, connectionId, account, source, library, preparedPerson, runController, refreshTimer;
-  let personVersion=0,activeRuns=0,preparedKeys=new Set();
+  let personVersion=0,activeRuns=0,preparedKeys=new Set(),semanticPreferred=new Set();
   const lifetime=new AbortController();
   window.addEventListener("pagehide",()=>lifetime.abort(),{once:true});
   panel.hidden = false;
@@ -144,7 +144,7 @@ export function setupImport(loadPhotos, debug) {
     finishTask('catalog');finishTask('preview-cache');finishTask('film');
     runController?.abort();library?.abort();personVersion++;
     importButton.disabled=true;document.getElementById('refresh-library').disabled=!people.value;preparedPerson=null;preparedKeys.clear();
-    debug.reset();window.dispatchEvent(new Event('gaudo:libraryreset'));
+    semanticPreferred.clear();debug.reset();window.dispatchEvent(new Event('gaudo:libraryreset'));
     if(!people.value)return;
     const selected=people.selectedOptions[0],person=people.value,version=personVersion;
     const group=groupKey({source:source||nas,account,team,person});
@@ -166,6 +166,7 @@ export function setupImport(loadPhotos, debug) {
       const rows=await selectedLibrary.catalog();
       if(version!==personVersion)return;
       finishTask('catalog');updateRecommendation(rows);
+      window.dispatchEvent(new CustomEvent('gaudo:libraryready',{detail:{rows,library:selectedLibrary,group,personName:selected.text}}));
       setMosaicAlbum({rows,allRows:rows,personName:selected.text,library:selectedLibrary,group,request:(operation,image,signal)=>selectedLibrary.request(operation,image,signal),signal:selectedLibrary.controller.signal,nas,team});
       const usable=rows.filter(row=>!isRawPhoto(row)).length;document.getElementById('photo-format-summary').textContent=(rows.length-usable).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
       importButton.disabled=usable<2;
@@ -281,6 +282,7 @@ export function setupImport(loadPhotos, debug) {
     const quality=document.getElementById('photoQuality').value,scale=Number(document.getElementById('exportScale').value);
     if(quality!=='allow'){const before=candidates.length;candidates=candidates.filter(item=>quality==='source'?meetsVideoResolution(sourceResolution(item),scale):Boolean(sourceResolution(item)));debug.log((before-candidates.length)+' photos excluded by original resolution or missing dimensions');}
     if(candidates.length<2){debug.reselect();message.textContent='Choose a date range and quality setting with at least two matching photos.';return;}
+    const preferred=candidates.filter(item=>semanticPreferred.has(Number(item.id)));
     const target=mode==='auto'?configureHighlightBudget(candidates):0;
     const budget=mode==='auto'?highlightBudget(document.getElementById('storyCount').valueAsNumber>0?Math.floor(document.getElementById('storyCount').valueAsNumber):target,3):Infinity;
     if(mode==='auto'&&candidates.length>Math.max(600,budget)){
@@ -289,6 +291,7 @@ export function setupImport(loadPhotos, debug) {
         const offset=Math.round(block*Math.max(0,candidates.length-6)/Math.max(1,blocks-1));
         for(const row of candidates.slice(offset,offset+6))sample.set(row.id,row);
       }
+      for(const row of preferred)sample.set(row.id,row);
       candidates=[...sample.values()];
       debug.log('Scene analysis: '+candidates.length+' samples from '+catalog.length+' catalog photos');
     }
@@ -307,7 +310,7 @@ export function setupImport(loadPhotos, debug) {
         }));
         debug.stage('Comparing scenes · '+Math.min(candidates.length,offset+4)+' / '+candidates.length,Math.min(candidates.length,offset+4),candidates.length);
       }
-      candidates=autoPick(candidates.filter(row=>row.feature),document.getElementById('cutStyle').value,3);
+      const selected=new Map(autoPick(candidates.filter(row=>row.feature),document.getElementById('cutStyle').value,3).map(row=>[row.id,row]));for(const row of preferred)selected.set(row.id,row);candidates=[...selected.values()];
     }
     current();
     const keys=new Set(candidates.map(item=>JSON.stringify([item.id,item.additional?.thumbnail?.cache_key])));
@@ -322,6 +325,8 @@ export function setupImport(loadPhotos, debug) {
       current();if(!blob)continue;
       const file=new File([blob],item.filename||'Photo '+item.id);
       file.synologyUrl=nasPhotoUrl(nas,team,item.id);file.sourceResolution=sourceResolution(item);
+      file.semanticLabels=(await cacheRead(group,'semantic-labels-v1',JSON.stringify([item.id,item.additional?.thumbnail?.cache_key])))?.labels;
+      file.nasMetadata={description:item.additional?.description,tags:item.additional?.tag,address:item.additional?.address,gps:item.additional?.gps};
       file.taken=item.taken;file.storyId=JSON.stringify([group,item.id,thumb?.cache_key]);file.cacheGroup=group;file.cacheKey=JSON.stringify([item.id,thumb?.cache_key]);
       const sessionSid=sid;
       file.loadOriginal=async(signal)=>{if(sid!==sessionSid)throw Error('The Synology connection changed. Reload this person.');return request({kind:'original',id:item.id},true,signal);};
@@ -381,6 +386,13 @@ export function setupImport(loadPhotos, debug) {
     const saved=await connectionStatus();
     if(saved.connected)await restoreSession(saved);
   }).finally(()=>debug.ready());
+  window.addEventListener('gaudo:musicchange',()=>semanticPreferred.clear());
+  window.addEventListener('gaudo:semanticreset',()=>semanticPreferred.clear());
+  window.addEventListener('gaudo:semanticselection',event=>{
+    if(!library||event.detail.group!==library.group)return;
+    semanticPreferred=new Set(event.detail.keys.flatMap(key=>{try{const [group,id]=JSON.parse(key);return group===library.group?[Number(id)]:[];}catch{return [];}}));
+    if(document.getElementById('project-mode').value==='movie')run(prepareFilm,{lock:false});
+  });
   window.addEventListener('gaudo:projectchange',()=>{runController?.abort();preparedPerson=null;preparedKeys.clear();if(document.getElementById('project-mode').value==='mosaic'&&people.value&&library)run(prepareFilm,{lock:false});});
   return {refresh(){
     updateRecommendation(library?.rows||[]);

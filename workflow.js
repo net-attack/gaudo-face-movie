@@ -64,6 +64,7 @@ export function updateFilm({count=0,available=0,seconds=0,music=null}={}){
 export function setExportBusy(value){
   busy=value;
   document.body.classList.toggle("is-exporting",value);
+  window.dispatchEvent(new CustomEvent('gaudo:exportbusy',{detail:{busy:value}}));
   for(const button of document.querySelectorAll("button[data-step],[data-go]"))button.disabled=value||button.hasAttribute("data-needs-film")&&!ready;
   $("exportMovie").textContent=value?"Exporting your film …":"Save film";
 }

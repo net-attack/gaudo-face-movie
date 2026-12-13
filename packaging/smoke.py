@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory(prefix='gaudo portable test ') as folder:
     app = next(temp.glob('gaudo-*'))
     env = dict(os.environ, PATH=str(temp/'no-tools'), GAUDO_MUSIC_CACHE=str(temp/'cache'), GAUDO_CONFIG_DIR=str(temp/'config'))
     assert 'Gaudo' in subprocess.check_output([str(app/f'gaudo{ext}'), '--version'], env=env, text=True)
+    env['GAUDO_SEMANTIC_CACHE']=str(temp/'semantic-cache')
+    semantic=json.loads(subprocess.check_output([str(app/'runtime'/'semantic'/f'gaudo-semantic{ext}'),'--check-runtime'],env=env,cwd=temp,text=True))
+    assert semantic['runtime'] and 'CPUExecutionProvider' in semantic['providers']
     process = subprocess.Popen([str(app/f'gaudo{ext}'), '--no-browser'], cwd=temp, env=env)
     origin = 'http://127.0.0.1:8766'
     def request(path, data=None, token=None, content_type=None):

@@ -38,6 +38,7 @@ if windows:
 # PyInstaller's macOS bundles contain framework/library symlinks.
 shutil.copytree(ROOT/'dist/gaudo-analyzer', stage/'runtime', symlinks=not windows)
 shutil.copytree(ROOT/'dist/gaudo-imaging', stage/'runtime/imaging', symlinks=not windows)
+shutil.copytree(ROOT/'dist/gaudo-semantic', stage/'runtime/semantic', symlinks=not windows)
 import imageio_ffmpeg
 ffmpeg = stage/f'runtime/ffmpeg{ext}'
 shutil.copy2(imageio_ffmpeg.get_ffmpeg_exe(), ffmpeg)
@@ -46,6 +47,7 @@ shutil.copy2(ROOT/'packaging/README.txt', stage/'README.txt')
 licenses = stage/'licenses'
 licenses.mkdir()
 shutil.copy2(ROOT/'packaging/FFmpeg-GPL-3.txt', licenses/'FFmpeg-GPL-3.txt')
+shutil.copy2(ROOT/'packaging/AI-MODELS.txt', licenses/'AI-MODELS.txt')
 for file in ('models/LICENSE', 'models/exifr-LICENSE'):
     target = 'face-api-LICENSE' if file == 'models/LICENSE' else 'exifr-LICENSE'
     shutil.copy2(ROOT/file, licenses/target)
