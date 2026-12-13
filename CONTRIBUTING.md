@@ -43,7 +43,7 @@ python3 tests/connection.py server/target/debug/gaudo
 python3 tests/mosaic_export.py server/target/debug/gaudo
 ```
 
-Imaging integration needs the Python dependencies. Browser checks use Playwright/Chromium and synthetic NAS/recognition fixtures. Install tools into `.ui-test-tools`, then run:
+Connection ZIP-download tests and imaging integration need Pillow and pillow-heif from the pinned Python dependencies. Browser checks use Playwright/Chromium and synthetic NAS/recognition fixtures. Install tools into `.ui-test-tools`, then run:
 
 ```sh
 npm install --prefix .ui-test-tools playwright@1.66.0 --no-audit --no-fund
