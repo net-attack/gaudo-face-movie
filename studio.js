@@ -200,22 +200,41 @@ function renderGallery(){
 }
 $("gallery-size").oninput=()=>$("shots").style.setProperty('--photo-size',$("gallery-size").value+'px');
 export function musicUI(change,log){
-  let generation=0;
-  function clear(){finishTask('music');resetMarkers();$("musicTools").hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute("src");song=null;}
-  $("music").onchange=async()=>{
-    const file=$("music").files[0];clear();const run=generation;
-    if(!file){change();return;}
-    $("songInfo").textContent=file.name;
-    reportTask("music","Analyzing music · "+file.name,null,null,{priority:90});
+  let generation=0,requestController;
+  function clear(){requestController?.abort();finishTask('music');resetMarkers();$('musicTools').hidden=true;generation++;player.pause();if(player.src)URL.revokeObjectURL(player.src);player.removeAttribute('src');song=null;$('audio-track-name').textContent='No music';$('export-music').textContent='No music';}
+  function install(metadata,file){
+    song={...metadata,file};$('audio-track-name').textContent=file.name;$('export-music').textContent=file.name;$('musicTools').hidden=false;player.src=URL.createObjectURL(file);$('songStart').value=0;$('songEnd').value='';
+    $('songInfo').textContent=file.name+' · '+metadata.backend+(metadata.device?' · '+metadata.device.toUpperCase():'')+' · '+metadata.duration.toFixed(1)+' s · '+(metadata.warning?'Beat analysis unavailable · even cuts':metadata.beats.length?Math.round(metadata.bpm)+' BPM · '+metadata.beats.length+' beats':'Even cuts · no steady beat detected');
+    change();
+  }
+  async function evenCuts(file){
+    const audio=new Audio(),url=URL.createObjectURL(file);
     try{
-      const response=await fetch("/api/export/beats",{method:"POST",body:file});
+      const duration=await new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(Error('The selected audio could not be opened. Check the network drive and try a local copy.')),15000);
+        audio.onloadedmetadata=()=>{clearTimeout(timeout);Number.isFinite(audio.duration)&&audio.duration>0?resolve(audio.duration):reject(Error('The audio duration could not be read.'));};
+        audio.onerror=()=>{clearTimeout(timeout);reject(Error('The selected audio file could not be opened.'));};audio.preload='metadata';audio.src=url;
+      });
+      return {duration,bpm:0,beats:[],downbeats:[],onsets:[],sections:[],envelope:Array.from({length:Math.ceil(duration*10)},()=>[0,0,0,0]),backend:'Even cuts',warning:true};
+    }finally{audio.removeAttribute('src');audio.load();URL.revokeObjectURL(url);}
+  }
+  $('music').onchange=async()=>{
+    const file=$('music').files[0];clear();const run=generation;if(!file){change();return;}
+    requestController=new AbortController();$('songInfo').textContent=file.name;
+    reportTask('music','Analyzing music · '+file.name,null,null,{priority:90});
+    try{
+      const response=await fetch('/api/export/beats',{method:'POST',body:file,signal:requestController.signal});
       if(!response.ok)throw Error(await response.text());
       const metadata=await response.json();if(run!==generation)return;
-      song={...metadata,file};$("musicTools").hidden=false;player.src=URL.createObjectURL(file);$("songStart").value=0;$("songEnd").value="";
-      $("songInfo").textContent=file.name+" · "+metadata.backend+" · "+metadata.duration.toFixed(1)+" s · "+(metadata.beats.length?Math.round(metadata.bpm)+" BPM · "+metadata.beats.length+" Beats":"Even cuts · no steady beat detected");
-      change();
-    }catch(error){if(run===generation){$("songInfo").textContent="Music analysis unavailable";showStatus(error.message,{error:true});log(error.message);change();}}finally{if(run===generation)finishTask("music");}
+      if(!(metadata.duration>0)||!Array.isArray(metadata.beats)||!Array.isArray(metadata.envelope))throw Error('Music analysis returned incomplete data.');
+      install(metadata,file);showStatus('Music ready · '+file.name+(metadata.device?' · '+metadata.device.toUpperCase():''));
+    }catch(error){
+      if(run!==generation)return;
+      log(error.message);
+      try{const metadata=await evenCuts(file);if(run!==generation)return;install(metadata,file);showStatus('Music loaded · '+file.name+' · beat analysis unavailable; using even cuts.');}
+      catch(failure){if(run===generation){$('songInfo').textContent=file.name+' · could not be loaded';showStatus(failure.message,{error:true});change();}}
+    }finally{if(run===generation)finishTask('music');}
   };
-  $("silent").onclick=()=>{clear();$("music").value="";$("songInfo").textContent="No music selected";change();};
-  for(const id of ["songStart","songEnd"])$(id).onchange=change;
+  $('silent').onclick=()=>{clear();$('music').value='';$('songInfo').textContent='No music selected';change();};
+  for(const id of ['songStart','songEnd'])$(id).onchange=change;
 }

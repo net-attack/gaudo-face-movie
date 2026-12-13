@@ -424,6 +424,8 @@ async fn main() {
         .route("/face-identity.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../face-identity.mjs"))}))
         .route("/nas-links.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../nas-links.mjs"))}))
         .route("/updates.js",get(||async{([("content-type","text/javascript")],include_str!("../../updates.js"))}))
+        .route("/theme.js",get(||async{([("content-type","text/javascript")],include_str!("../../theme.js"))}))
+        .route("/notifications.js",get(||async{([("content-type","text/javascript")],include_str!("../../notifications.js"))}))
         .route("/activity.js",get(||async{([("content-type","text/javascript")],include_str!("../../activity.js"))}))
         .route("/activity-state.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../activity-state.mjs"))}))
         .route("/library-cache.mjs",get(||async{([("content-type","text/javascript")],include_str!("../../library-cache.mjs"))}))

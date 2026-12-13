@@ -273,7 +273,7 @@ export function setupImport(loadPhotos, debug) {
     document.getElementById('photo-format-summary').textContent=(fullCatalog.length-catalog.length).toLocaleString('en')+' RAW photos ignored. Camera RAW files are never used.';
     debug.updateCatalog(catalog);
     if(document.getElementById('project-mode').value==='mosaic'){
-      debug.finish();await prepareMosaic({rows:debug.candidates(catalog),allRows:catalog,library:selectedLibrary,group,request,signal,nas,team});current();preparedPerson=person;return;
+      debug.finish();await prepareMosaic({rows:debug.candidates(catalog),allRows:catalog,personName:people.selectedOptions[0]?.text,library:selectedLibrary,group,request,signal,nas,team});current();preparedPerson=person;return;
     }
     let candidates=debug.candidates(catalog),mode=document.getElementById('mode').value;
     const quality=document.getElementById('photoQuality').value,scale=Number(document.getElementById('exportScale').value);

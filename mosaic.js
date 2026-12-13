@@ -26,7 +26,7 @@ function renderSources(){
   label.append(image,check,document.createTextNode(' Use photo'));target.type='button';target.textContent='Use as target';target.dataset.icon='face';target.onclick=()=>{selectNasTarget(row.id);showStep('edit');};
   link.textContent='Show in Synology Photos';link.href=nasPhotoUrl(context.nas,context.team,row.id);link.target='_blank';link.rel='noopener noreferrer';
   card.append(label,name,target,link);list.append(card);
-  context.library.preview(row,'sm').then(blob=>{if(blob&&image.isConnected){const url=URL.createObjectURL(blob);urls.push(url);image.src=url;}}).catch(()=>{});
+  context.library.previewAny(row).then(blob=>{if(blob&&image.isConnected){const url=URL.createObjectURL(blob);urls.push(url);image.src=url;}}).catch(()=>{});
  }
  $('mosaic-more').hidden=rows.length<=limit;
 }
@@ -44,7 +44,7 @@ async function changeTarget(){
  try{
   let bitmap;
   if(file){const original=await originalBitmap(file);try{const scale=Math.min(1,960/Math.max(original.width,original.height));bitmap=await createImageBitmap(original,{resizeWidth:Math.max(1,Math.round(original.width*scale)),resizeHeight:Math.max(1,Math.round(original.height*scale))});}finally{original.close();}}
-  else bitmap=await createImageBitmap(await currentContext.library.preview(row,'m'));
+  else{const blob=await currentContext.library.previewAny(row,['m','sm','xl']);bitmap=blob?await createImageBitmap(blob):await originalBitmap({storyId:JSON.stringify([currentContext.group,row.id,row.additional?.thumbnail?.cache_key]),loadOriginal:()=>currentContext.request({kind:'original',id:row.id},true)});}
   if(version!==targetVersion||context!==currentContext){bitmap.close();return;}
   targetBitmap=bitmap;const canvas=$('mosaic-target-preview'),scale=Math.min(320/bitmap.width,240/bitmap.height);canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);updateCounts();
  }catch(error){if(version===targetVersion)showStatus('Target portrait could not be opened: '+error.message,{error:true});}
@@ -62,7 +62,7 @@ function renderTargetPicker(){
   if(active||queue.length)reportTask('mosaic-target-previews','Loading target portrait thumbnails · '+(active+queue.length)+' photos',null,null,{priority:25});else finishTask('mosaic-target-previews');
   while(active<4&&queue.length){
    const {row,image}=queue.shift();active++;
-   currentContext.library.preview(row,'sm').then(blob=>{if(blob&&epoch===targetEpoch&&image.isConnected){const url=URL.createObjectURL(blob);targetUrls.push(url);image.src=url;}}).catch(()=>{}).finally(()=>{active--;pump();});
+   currentContext.library.previewAny(row).then(blob=>{if(blob&&epoch===targetEpoch&&image.isConnected){const url=URL.createObjectURL(blob);targetUrls.push(url);image.src=url;}}).catch(()=>{}).finally(()=>{active--;pump();});
   }
  };
  targetObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){targetObserver.unobserve(entry.target);queue.push({row:entry.target._row,image:entry.target});}pump();},{root:grid,rootMargin:'200px'});
@@ -74,7 +74,7 @@ function renderTargetPicker(){
  }
  grid.scrollTop=scroll;
 }
-$('mosaic-browse-target').onclick=()=>{$('mosaic-target-dialog').showModal();targetLimit=48;renderTargetPicker();$('mosaic-target-search').focus();};
+$('mosaic-browse-target').onclick=()=>{$('mosaic-target-title').textContent=(context?.personName||'This person')+' · photo album';$('mosaic-target-dialog').showModal();targetLimit=48;renderTargetPicker();$('mosaic-target-search').focus();};
 $('mosaic-close-target').onclick=closeTargetPicker;$('mosaic-target-dialog').onclose=()=>{finishTask('mosaic-target-previews');targetEpoch++;targetObserver?.disconnect();for(const url of targetUrls)URL.revokeObjectURL(url);targetUrls=[];};
 let targetSearchTimer;
 $('mosaic-target-search').oninput=()=>{clearTimeout(targetSearchTimer);targetSearchTimer=setTimeout(()=>{targetLimit=48;renderTargetPicker();},150);};
@@ -95,7 +95,7 @@ export async function prepareMosaic(data){
    await Promise.all(rows.slice(offset,offset+4).map(async row=>{
     let computed=false;
     const feature=await cachedValue(data.group,'mosaic-feature-v1',JSON.stringify([row.id,row.additional?.thumbnail?.cache_key]),async()=>{
-     computed=true;const blob=await data.library.preview(row,'sm');if(!blob)return;
+     computed=true;const blob=await data.library.previewAny(row);if(!blob)return;
      const bitmap=await createImageBitmap(blob);try{const canvas=document.createElement('canvas');canvas.width=canvas.height=12;canvas.getContext('2d').drawImage(bitmap,0,0,12,12);const rgba=canvas.getContext('2d').getImageData(0,0,12,12).data,pixels=new Uint8Array(12*12*3);for(let i=0;i<144;i++)pixels.set(rgba.slice(i*4,i*4+3),i*3);return {pixels,aspect:bitmap.width/bitmap.height};}finally{bitmap.close();}
     });if(feature){preparedFeatures.set(row.id,feature);if(computed)analyzed++;else reused++;}
    }));
@@ -146,7 +146,7 @@ $('mosaic-save').disabled=false;$('mosaic-preview').dataset.ready='true';$('full
 async function drawPreview(result,signal){
  const canvas=$('mosaic-preview'),scale=Math.min(1200/result.width,900/result.height);canvas.width=Math.round(result.width*scale);canvas.height=Math.round(result.height*scale);const ctx=canvas.getContext('2d');ctx.fillStyle='#202020';ctx.fillRect(0,0,canvas.width,canvas.height);
  const bySource=new Map();for(const tile of result.tiles){if(!bySource.has(tile.source))bySource.set(tile.source,[]);bySource.get(tile.source).push(tile);}
- let completed=0;for(const [id,tiles] of bySource){signal.throwIfAborted();const row=rows.find(row=>row.id===id),blob=await context.library.preview(row,'sm');if(!blob)continue;const bitmap=await createImageBitmap(blob);
+ let completed=0;for(const [id,tiles] of bySource){signal.throwIfAborted();const row=rows.find(row=>row.id===id),blob=await context.library.previewAny(row);if(!blob)continue;const bitmap=await createImageBitmap(blob);
   try{for(const tile of tiles){const aspect=tile.w/tile.h,sw=Math.min(bitmap.width,bitmap.height*aspect),sh=Math.min(bitmap.height,bitmap.width/aspect);ctx.drawImage(bitmap,(bitmap.width-sw)/2,(bitmap.height-sh)/2,sw,sh,tile.x*scale,tile.y*scale,tile.w*scale,tile.h*scale);}}finally{bitmap.close();}
   if(++completed%16===0){reportTask('mosaic','Drawing mosaic preview',completed,bySource.size,{priority:70});await new Promise(r=>requestAnimationFrame(r));}
  }

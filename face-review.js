@@ -1,3 +1,4 @@
+import {notify} from "./notifications.js";
 import {originalBitmap} from "./original-photo.js";
 import {reportTask,finishTask} from "./activity.js";
 import {detect,fromBox,scanFaces} from './recognition.js';
@@ -17,7 +18,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
  const title=document.createElement('h2');title.textContent='Confirm the selected person';
  const help=document.createElement('p');help.textContent='Click a numbered face frame or thumbnail to use it immediately. Back lets you revisit the previous photo. Changes apply only to your local film.';
  const name=document.createElement('p'),image=document.createElement('canvas'),choices=document.createElement('div'),status=document.createElement('p'),actions=document.createElement('div');
- const photoView=document.createElement('div'),frames=document.createElement('div');photoView.className='face-review-photo';frames.className='face-review-frames';photoView.append(image,frames);
+ const photoView=document.createElement('div'),frames=document.createElement('div');photoView.className='face-review-photo';frames.className='face-review-frames';const notch=document.createElement('div'),bar=document.createElement('progress'),percent=document.createElement('span');notch.className='face-review-notch';bar.hidden=true;percent.hidden=true;percent.className='face-review-percent';bar.setAttribute('aria-label','Face refinement progress');status.className='face-review-phase';notch.append(status,percent,bar);photoView.append(image,frames,notch);
  choices.className='face-review-choices';status.setAttribute('role','status');
  const scan=document.createElement('button');scan.textContent='Scan photo thoroughly';scan.dataset.icon='face';
  const manual=document.createElement('button');manual.textContent='Mark alignment points…';manual.hidden=true;
@@ -27,7 +28,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
  autoLabel.append(autoScan,document.createTextNode('Automatically scan thoroughly when refinement fails'));
  const back=document.createElement('button');back.textContent='Back';
  const use=document.createElement('button'),skip=document.createElement('button'),done=document.createElement('button');use.dataset.icon='face';use.textContent='Use selected face';use.disabled=true;skip.textContent='Skip this photo';done.textContent='Finish review';
- actions.append(back,scan,manual,skip,done);dialog.append(title,help,name,photoView,status,choices,autoLabel,actions);document.body.append(dialog);
+ actions.append(back,scan,manual,skip,done);dialog.append(title,help,name,photoView,choices,autoLabel,actions);document.body.append(dialog);
  let cancel;
  const aborted=new Promise((_,reject)=>{cancel=()=>reject(signal.reason||new DOMException('Aborted','AbortError'));signal?.addEventListener('abort',cancel,{once:true});});
  try{
@@ -38,7 +39,9 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    signal?.throwIfAborted();name.textContent=`${photo.name} · ${index+1} / ${pending.length}`;
    image.width=photo.image.width;image.height=photo.image.height;image.getContext('2d').drawImage(photo.image,0,0);
    choices.replaceChildren();frames.replaceChildren();image.onclick=null;image.style.cursor='';use.disabled=true;scan.disabled=false;manual.hidden=true;status.textContent='Loading face positions …';
-   let finish,chosen,busy=false,detailed;const action=new Promise(resolve=>{finish=resolve;});
+   let finish,chosen,busy=false,detailed,markingManually=false;
+   bar.hidden=true;percent.hidden=true;notch.dataset.state='idle';
+   const setBusy=(message,value=null,total=null)=>{status.textContent=message;notch.dataset.state='working';bar.hidden=false;if(total){bar.max=total;bar.value=value??0;percent.hidden=false;percent.textContent=Math.round((value??0)/total*100)+'%';}else{bar.removeAttribute('value');percent.hidden=true;}reportTask('face-refinement',photo.name+' · '+message,value,total,{priority:80});};const action=new Promise(resolve=>{finish=resolve;});
    back.onclick=()=>finish(index?'back':'done');
    skip.onclick=()=>finish('skip');done.onclick=()=>finish('done');dialog.oncancel=event=>{event.preventDefault();finish('done');};
    let current=true;const scanController=new AbortController();
@@ -63,7 +66,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    };
    const startDetailed=(region)=>detailed??=(async()=>{
     try{
-     const result=await scanFaces(photo,{signal:scanSignal,region,onFaces:faces=>{if(current)faces.forEach(add);},progress:message=>{if(current){status.textContent=message;reportTask('face-scan',message,null,null,{priority:75});}}});
+     const result=await scanFaces(photo,{signal:scanSignal,region,onFaces:faces=>{if(current)faces.forEach(add);},progress:(message,value,total)=>{if(current){if(busy)setBusy(message,value,total);else{status.textContent=message;notch.dataset.state='working';bar.hidden=false;if(total){bar.max=total;bar.value=value??0;percent.hidden=false;percent.textContent=Math.round((value??0)/total*100)+'%';}else{bar.removeAttribute('value');percent.hidden=true;}reportTask('face-scan',message,value,total,{priority:75});}}}});
      if(!current)return;
      result.faces.forEach(add);
      if(photo.file.cacheGroup)await cacheWrite(photo.file.cacheGroup,'face-scan-ssd-v1',photo.file.cacheKey,{width:photo.image.width,height:photo.image.height,faces:result.faces});
@@ -71,11 +74,11 @@ export async function reviewFaces(photos,signal,{force=false}={}){
     }catch(error){
       if(current){
         const reason=error.scanStage==='image'?'The image could not be opened for scanning.':error.scanStage==='model'?'The detailed face models could not be loaded. Reload Gaudo and retry.':error.sessionExpired?'Your NAS session expired. Reconnect and retry.':'Face computation failed on this device. Retry the scan or use the existing frames.';
-        status.textContent=reason;console.warn('Gaudo detailed face scan failed',{stage:error.scanStage||'computation',name:error.name,message:error.message});
+        status.textContent=reason;notch.dataset.state='error';notify(reason,{error:true});console.warn('Gaudo detailed face scan failed',{stage:error.scanStage||'computation',name:error.name,message:error.message});
       }
       return false;
     }
-    finally{if(current)finishTask('face-scan');}
+    finally{if(current){finishTask('face-scan');if(!busy){bar.hidden=true;percent.hidden=true;}}}
    })();
    scan.onclick=async()=>{
     if(busy||scan.disabled)return;
@@ -85,11 +88,11 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    };
    manual.onclick=async()=>{
     if(!chosen||busy)return;
-    busy=true;status.textContent='Loading NAS original for alignment …';
+    busy=true;setBusy('Loading NAS original for alignment …');
     let original;
     try{original=await originalBitmap(photo.file,scanSignal);}
-    catch(error){busy=false;if(current)status.textContent=error.message;return;}
-    busy=false;if(!current){original.close();return;}
+    catch(error){busy=false;finishTask('face-refinement');if(current){bar.hidden=true;percent.hidden=true;notch.dataset.state='error';status.textContent=error.message;notify(error.message,{error:true});}return;}
+    busy=false;finishTask('face-refinement');bar.hidden=true;percent.hidden=true;notch.dataset.state='idle';if(!current){original.close();return;}markingManually=true;
     const [x,y,w,h]=chosen.box,ox=Math.max(0,x-w*.25),oy=Math.max(0,y-h*.25),cw=Math.min(1,x+w*1.25)-ox,ch=Math.min(1,y+h*1.25)-oy;
     frames.replaceChildren();choices.replaceChildren();manual.hidden=true;use.disabled=true;
     image.width=Math.round(cw*original.width);image.height=Math.round(ch*original.height);
@@ -107,14 +110,15 @@ export async function reviewFaces(photos,signal,{force=false}={}){
     };
    };
    use.onclick=async()=>{
-    if(!chosen||busy)return;busy=true;use.disabled=true;status.textContent='Refining the selected face …';
+    if(!chosen||busy)return;busy=true;const started=performance.now();use.disabled=true;setBusy('Refining the selected face …');
     try{
      if(!current)return;
      let face=chosen.points?chosen:null;
      if(!face){
+      setBusy('Loading NAS original …');
       const original=await originalBitmap(photo.file,scanSignal);
       try{
-       face=await fromBox(original,chosen.box,{cache:false});
+       face=await fromBox(original,chosen.box,{cache:false,onProgress:(message,value,total)=>{if(current)setBusy(message,value,total);}});
        if(face){
         const resize=([x,y])=>[x*photo.image.width/original.width,y*photo.image.height/original.height];
         face.points=face.points.map(resize);
@@ -130,10 +134,10 @@ export async function reviewFaces(photos,signal,{force=false}={}){
       if(!success&&!face){manual.hidden=false;return;}
      }
      if(!current)return;
-     if(face)finish(face);
+     if(face){setBusy('Face alignment ready',1,1);if(markingManually||performance.now()-started>600)notify('Face alignment saved · '+photo.name);finish(face);}
      else{manual.hidden=false;status.textContent='Try “Scan photo thoroughly” for better detection, or mark the alignment points manually.';}
-    }catch{if(current){manual.hidden=false;status.textContent='Automatic refinement failed. You can mark the alignment points manually.';}}
-    finally{busy=false;if(current)use.disabled=!chosen;}
+    }catch{if(current){manual.hidden=false;notch.dataset.state='error';status.textContent='Automatic refinement failed. You can mark the alignment points manually.';notify(status.textContent,{error:true});}}
+    finally{busy=false;finishTask('face-refinement');if(current){use.disabled=!chosen;bar.hidden=true;percent.hidden=true;if(notch.dataset.state!=='error')notch.dataset.state='idle';}}
    };
    (async()=>{
     try{
@@ -153,7 +157,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
     }catch{if(current&&!candidates.length)status.textContent='No face positions available. You can skip this photo.';}
    })();
    let selected;
-   try{selected=await Promise.race([action,aborted]);}finally{current=false;scanController.abort();finishTask('face-scan');}
+   try{selected=await Promise.race([action,aborted]);}finally{current=false;scanController.abort();finishTask('face-scan');finishTask('face-refinement');}
    if(selected==='done')break;
    if(selected==='back'){index--;continue;}
    photo.confirmed=selected==='skip'?undefined:{...selected,source:'Manually confirmed for this local film'};

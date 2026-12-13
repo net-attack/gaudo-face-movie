@@ -61,6 +61,15 @@ export class PersonLibrary {
       return this.request({kind:'image',id:Number(thumb?.unit_id??item.id),cache_key:revision,size},true,this.controller.signal);
     });
   }
+  async previewAny(item,sizes=['sm','m','xl']){
+    let lastError;
+    for(const size of sizes){
+      if(['none','converting'].includes(item.additional?.thumbnail?.[size]))continue;
+      try{const blob=await this.preview(item,size);if(blob)return blob;}
+      catch(error){if(error.name==='AbortError'||error.sessionExpired)throw error;lastError=error;}
+    }
+    if(lastError)throw lastError;return null;
+  }
   async prefetch(rows,count=6){
     const previewRows=rows.slice(0,count);
     for(const [index,item] of previewRows.entries()){

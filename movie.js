@@ -498,7 +498,7 @@ for(const id of ["syncMode","intensity","accent","structure","adaptiveSpeed","sh
 }
 $("markerFrame").onchange=()=>{editMarker();reschedule();};
 $("regenerate").onclick=()=>{resetMarkers();reschedule();};
-musicUI(()=>{$("mode").value==="auto"?review():reschedule();},log);$("auto").onclick=()=>{
+musicUI(()=>{if(document.getElementById("project-mode").value==="movie")$("mode").value==="auto"?review():reschedule();},log);$("auto").onclick=()=>{
   for(const photo of pool){photo.policy='auto';if(photo.file.storyId)photoPolicies.delete(photo.file.storyId);}
   review();
 };

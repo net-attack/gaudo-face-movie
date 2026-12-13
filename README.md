@@ -1,6 +1,6 @@
 <p align="center"><img src="brand/banner.webp" alt="Gaudo Face Movie" width="900"></p>
 
-# Gaudo Face Movie
+# Gaudo — Face Movies and Photo Mosaics for Synology Photos
 
 Turn your Synology Photos people library into a face movie. Gaudo brings photos of one person together, refines their facial landmarks locally and aligns each new image with the previous one. Add music, see every cut on a shared photo/audio timeline and export an MP4 on your own computer.
 
@@ -145,3 +145,5 @@ Mosaic target selection uses a lazy-loaded photo tile picker with filename/date 
 In mosaic fullscreen, use the mouse wheel, pinch gesture, +/− buttons, or keyboard +/− to zoom, drag to pan, and Fit or 0 to reset. Higher-resolution photos are loaded only for the visible area, progressing to NAS originals when needed. Image requests pause briefly during active navigation, and off-screen requests are canceled where possible. Parallel operations stay visible as individual progress rows in the shared activity footer.
 
 Camera RAW photos (including RAF, NEF, CR2/CR3, ARW and DNG) are excluded from video, mosaic sources and target selection before preview/original requests. RAW targets cannot be uploaded. The NAS proxy also rejects declared RAW attachments before downloading their body. Cached RAW metadata can remain in the catalog but is never used as a project image.
+
+Appearance can be set to **Light**, **Dark** or **Auto** in the studio header. Auto follows your operating system; your choice is saved on this device.

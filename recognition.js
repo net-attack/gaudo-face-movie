@@ -91,19 +91,23 @@ export async function fromBox(image, box, options={}) {
     const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",pixels));
     const hash=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
     const key=JSON.stringify(["landmarks-416-608-ssd-v2",image.width,image.height,box,hash]);
-    return cachedFeature(key,()=>measureBox(image,box));
+    return cachedFeature(key,()=>measureBox(image,box,options.onProgress));
   }
-  return measureBox(image,box);
+  return measureBox(image,box,options.onProgress);
 }
-async function measureBox(image,box){
+async function measureBox(image,box,onProgress){
+  let attempt=0;
   // Keep the normal path fast; only difficult crops need the stronger detector.
   for(const [detector,inputSize] of [['tiny',416],['tiny',608],['ssd',608]]){
+    onProgress?.(detector==='ssd'?'Checking the original for finer face detail …':'Finding eyes, nose and mouth …',attempt++,3);
     // SSD needs surrounding context on some small/profile faces; identity stays constrained to the selected box.
     const candidates=(await detect(image,detector==='ssd'?undefined:box,false,1.5,inputSize,detector))
       .filter(face=>validLandmarks(face,image))
       .map(face=>({face,score:overlap(face.box,box)})).sort((a,b)=>b.score-a.score);
-    if(candidates[0]?.score>=0.3 && (!candidates[1] || candidates[0].score-candidates[1].score>0.1))
+    if(candidates[0]?.score>=0.3 && (!candidates[1] || candidates[0].score-candidates[1].score>0.1)){
+      onProgress?.('Face alignment ready',3,3);
       return {...candidates[0].face,source:detector==='ssd'?"Face geometry refined with the detailed detector":"Verified eye, nose and mouth geometry on displayed photo"};
+    }
   }
   // Do not infer landmarks on an unverified crop or substitute a neighboring face.
   return null;
@@ -219,7 +223,7 @@ export async function scanFaces(photo,{signal,progress=()=>{},onFaces=()=>{},reg
     for(const y of positions(height))for(const x of positions(width))tiles.push([left+x,top+y,Math.min(800,width),Math.min(800,height)]);
     const run=async()=>{
       const faces=[];
-      progress(`Scanning all faces · ${backend()} · detailed detector`);
+      progress(`Scanning all faces · ${backend()} · detailed detector`,0,tiles.length+1);
       for(const face of await detect(surface,undefined,false,1.5,608,'ssd')){
         const map=([x,y])=>[x*photo.image.width/surface.width,y*photo.image.height/surface.height];
         face.points=face.points.map(map);
@@ -228,7 +232,7 @@ export async function scanFaces(photo,{signal,progress=()=>{},onFaces=()=>{},reg
       }
       check();onFaces(faces);
       for(const [index,[x,y,w,h]] of tiles.entries()){
-        check();progress(`Scanning faces locally · ${backend()} · ${index+1} / ${tiles.length}`);
+        check();progress(`Scanning faces locally · ${backend()} · ${index+1} / ${tiles.length}`,index+1,tiles.length+1);
         await new Promise(resolve=>requestAnimationFrame(resolve));
         const tile=await createImageBitmap(surface,x,y,w,h);
         try{
@@ -242,7 +246,7 @@ export async function scanFaces(photo,{signal,progress=()=>{},onFaces=()=>{},reg
           }
         }finally{tile.close();}
       }
-      onFaces(faces);return faces;
+      progress('Face scan complete',tiles.length+1,tiles.length+1);onFaces(faces);return faces;
     };
     const faces=await run();
     return {faces,backend:backend()};

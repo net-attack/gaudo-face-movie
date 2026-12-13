@@ -26,7 +26,8 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 pub fn analyzer() -> Command {
     let bundled = helper("gaudo-analyzer");
     if bundled.is_absolute() { return command(bundled); }
-    let mut cmd = command(if cfg!(windows) { "python" } else { "python3" });
+    let local=Path::new(env!("CARGO_MANIFEST_DIR")).join("../.venv-build").join(if cfg!(windows){"Scripts/python.exe"}else{"bin/python"});
+    let mut cmd=command(if local.is_file(){local.into_os_string()}else{if cfg!(windows){"python"}else{"python3"}.into()});
     cmd.args(["-c", include_str!("beats.py")]);
     cmd
 }

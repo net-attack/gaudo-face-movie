@@ -9,6 +9,9 @@ Gaudo now includes Face Mosaic alongside Face Movie.
 - Pick mosaic targets from a date-sortable photo grid or a target-only upload; zoom and pan in fullscreen with visible-area detail loading.
 - Show concurrent jobs as separate progress rows and distinguish cached mosaic analysis from new work.
 - Exclude camera RAW files before project selection and original download.
+- Add Light, Dark and Auto appearance modes, with a saved preference and live system-theme switching.
+- Show face-refinement progress in a photo overlay and notifications as animated bubbles.
+- Keep selected music visible before photos are loaded and fall back to CPU analysis when CUDA is unavailable.
 - Refresh the Gaudo artwork, action icons and running-mouse loading animation.
 
 Portable downloads include the native application, face models, music/video tools and the imaging runtime. No separate Python or FFmpeg installation is required. HEIC viewing depends on the viewer installed on your device. Mosaic canvases are limited to 80 megapixels. This remains an alpha.

@@ -1,5 +1,6 @@
 """Offline soundtrack analysis. Invoked by the local Rust service."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -172,9 +173,10 @@ class AudioAnalyzer:
 
 def main():
     data = sys.stdin.buffer.read()
-    checkpoint = os.environ.get("GAUDO_BEAT_CHECKPOINT")
+    force_cpu = os.environ.get("GAUDO_FORCE_CPU") == "1"
+    checkpoint = None if force_cpu else os.environ.get("GAUDO_BEAT_CHECKPOINT")
     installation = Path(".local-music").resolve()
-    if not checkpoint and (installation/"small0.ckpt").is_file() and (installation/"packages/beat_this").is_dir():
+    if not force_cpu and importlib.util.find_spec("torch") is not None and not checkpoint and (installation/"small0.ckpt").is_file() and (installation/"packages/beat_this").is_dir():
         sys.path.insert(0,str(installation/"packages"))
         checkpoint = installation/"small0.ckpt"
     model = hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest() if checkpoint else "cpu"
@@ -197,7 +199,9 @@ def main():
         with tempfile.NamedTemporaryFile(dir=directory,mode="w",delete=False) as out:
             json.dump(dict(asdict(result),fingerprint=fingerprint),out,allow_nan=False)
         os.replace(out.name,target)
-    print(target.read_text())
+    output = json.loads(target.read_text())
+    output["device"] = "cuda" if "cuda" in output.get("backend", "").lower() else "cpu"
+    print(json.dumps(output))
 
 
 if __name__ == "__main__":

@@ -52,18 +52,20 @@ fn handle(action: String, h: HeaderMap, q: Options, data: Bytes) -> Result<Respo
         return Err(error("Open the local studio to export."));
     }
     if action == "beats" {
-        let mut task = crate::runtime::analyzer()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(error)?;
-        task.stdin.take().unwrap().write_all(&data).map_err(error)?;
-        let result = task.wait_with_output().map_err(error)?;
-        if !result.status.success() {
-            return Err(error(
-                "Music analysis failed. Check the audio file and local analysis dependencies.",
-            ));
-        }
+        let analyze=|cpu:bool| -> std::io::Result<std::process::Output> {
+            let mut command=crate::runtime::analyzer();
+            if cpu{command.env("GAUDO_FORCE_CPU","1").env("CUDA_VISIBLE_DEVICES","");}
+            let mut task=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            let mut input=task.stdin.take().unwrap();
+            let write=input.write_all(&data);drop(input);
+            let result=task.wait_with_output()?;write?;Ok(result)
+        };
+        let first=analyze(false);
+        let result=match first {
+            Ok(result) if result.status.success() && serde_json::from_slice::<serde_json::Value>(&result.stdout).is_ok()=>result,
+            _=>analyze(true).map_err(|_|error("Music analysis could not start on the CPU. The selected file can still be used with even cuts."))?,
+        };
+        if !result.status.success(){return Err(error("Beat analysis failed on the CPU. The selected file can still be used with even cuts."));}
         return Ok(([("content-type", "application/json")], result.stdout).into_response());
     }
     let mut slot = JOB.lock().map_err(|_| error("Encoder unavailable."))?;
