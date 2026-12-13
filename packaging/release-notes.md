@@ -1,5 +1,7 @@
 Gaudo alpha.7 improves Face Movie pacing and live Face Mosaic optimization.
 
+- Add review keyboard shortcuts (1–9, Enter/N, S and Left Arrow) and move the face-review actions above the photo.
+- Offer automatic, steady, accent-driven and half-beat cutting pace. Dense rhythmic tracks use additional musical accents without changing the detected BPM.
 - Follow detected beats with an automatic minimum shot duration instead of a fixed half-second floor. Music-aware highlights select enough photos for the rhythm; short selections trim the music unless holding photos is explicitly requested.
 - Avoid placing the same photo next to itself by default, checking edges, corners and mixed-size collage neighbors. Keep every selected source and report conflicts when alternatives are insufficient.
 - Build a target portrait entirely from a Synology person's photos, using a regular grid or mixed-size collage. No target overlay is added.

@@ -95,3 +95,8 @@ body[data-project=mosaic] #import{display:none}
 .quality-chart{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);min-width:0}.quality-chart figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}.quality-chart figcaption span{color:var(--muted);font-variant-numeric:tabular-nums}.quality-chart svg{display:block;width:100%;height:auto;overflow:visible;margin-top:12px}.quality-chart text{fill:var(--muted);font:11px system-ui,sans-serif}.quality-grid{stroke:var(--line);stroke-width:1}.quality-goal{stroke:#b2783f;stroke-width:1.5;stroke-dasharray:6 5}.quality-line{fill:none;stroke:var(--green);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.quality-point{fill:var(--green);stroke:var(--surface);stroke-width:1.5}.quality-point:hover{r:5;stroke-width:2}.quality-chart .field-note{font-size:10px}
 
 .toggle>span{min-width:0}.toggle>span>small{display:block;margin-top:3px}
+
+.legend-accent{display:inline-block;width:3px;height:7px;background:#b2783f;vertical-align:middle;margin:0 3px 0 10px}
+
+.face-review .face-review-actions{position:sticky;top:0;z-index:6;background:var(--surface);padding:10px 0;border-bottom:1px solid var(--line);margin-top:12px;gap:8px}.face-review-actions button{gap:10px}.face-review-actions kbd{font:10px/1.3 system-ui,sans-serif;opacity:.75;border:1px solid currentColor;border-radius:4px;padding:2px 4px;white-space:nowrap}.face-review-actions .primary kbd{opacity:.85}
+.face-review{background:var(--surface);color:var(--text);border-color:var(--line)}

@@ -330,7 +330,7 @@ $("debugSave").onclick=async()=>{
         view:p.view,opening:p.opening,story:p.story,selected:photos.includes(p)
       }});
     }
-    const settings=Object.fromEntries(["cameraZoom","sharpStack","paperFrame","paperBorder","paperBand","cutStyle","syncMode","storyTransition"].map(id=>{
+    const settings=Object.fromEntries(["cameraZoom","sharpStack","paperFrame","paperBorder","paperBand","cutStyle","syncMode","cutPace","storyTransition"].map(id=>{
       const el=$(id);return [id,el.type==="checkbox"?el.checked:el.value];
     }));
     message.textContent="Saving local test package …";
@@ -493,8 +493,8 @@ for(const id of ["cameraZoom","sharpStack"]){
   $(id).onchange=()=>{if(photos.length)applyEdit(pool,photos);};
 }
 function reschedule(){applyEdit(pool,photos);}
-for(const id of ["syncMode","intensity","accent","structure","adaptiveSpeed","shortage","storyTransition","minShot","maxShot"]){
-  $(id).onchange=()=>{if(["syncMode","minShot","maxShot"].includes(id)&&$("mode").value==="auto")review();else reschedule();};
+for(const id of ["syncMode","cutPace","intensity","accent","structure","adaptiveSpeed","shortage","storyTransition","minShot","maxShot"]){
+  $(id).onchange=()=>{if(["syncMode","cutPace","minShot","maxShot","accent"].includes(id)&&$("mode").value==="auto")review();else reschedule();};
 }
 $("markerFrame").onchange=()=>{editMarker();reschedule();};
 $("regenerate").onclick=()=>{resetMarkers();reschedule();};

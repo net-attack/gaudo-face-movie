@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {schedule} from "../music-engine.mjs";
+import {schedule,musicPacing} from "../music-engine.mjs";
 const audio={beats:[1,2.25,3,4],downbeats:[2.25],onsets:[],sections:[],envelope:[]};
 const config={min:.5,max:3,duration:4,end:4,start:0,transition:.5,intensity:2,accent:1,structure:1,mode:"downbeat",anchor:.5};
 test("Cut on the downbeat and start the camera on the following beat",()=>{
@@ -51,4 +51,19 @@ test('Explicit minimum and film duration remain user-controlled',()=>{
  const result=schedule(20,track,{...config,min:.75,max:2,duration:20,end:30,mode:'beat',shortage:'trim'});
  assert.equal(result.ends.at(-1)/24,20);
  assert.ok(result.ends.slice(1).every((end,i)=>end-result.ends[i]>=18));
+});
+
+test('Fast cutting uses musical accents without falsifying the underlying tempo',()=>{
+ const audio={duration:30,beats:Array.from({length:60},(_,i)=>i*.5),downbeats:[],onsets:Array.from({length:90},(_,i)=>[i/3,.8]),sections:[],envelope:Array.from({length:300},()=>[.8,.7,0,.8])};
+ const config={start:0,end:30,mode:'cinematic',feel:'balanced',max:2,intensity:1,accent:1,structure:1,shortage:'trim'};
+ const fast=musicPacing(audio,config);assert.equal(fast.bpm,120);assert.ok(Math.abs(fast.seconds-1/3)<1e-8);assert.ok(fast.minimum<fast.seconds);assert.equal(fast.useAccents,true);
+ const steady=musicPacing(audio,{...config,pace:'steady'});assert.equal(steady.seconds,.5);assert.equal(steady.useAccents,false);
+ const half=musicPacing(audio,{...config,pace:'half'});assert.equal(half.seconds,.25);
+ const plan=schedule(90,audio,config);assert.equal(plan.ends.at(-1),720);assert.ok(plan.ends.every(Number.isFinite));
+ assert.equal(musicPacing(audio,{...config,min:.6}).seconds,.6,'Explicit minimum remains authoritative');
+});
+test('Off-beat pace is restricted to automatic synchronization',()=>{
+ const audio={duration:10,beats:Array.from({length:20},(_,i)=>i*.5),onsets:Array.from({length:30},(_,i)=>[i/3,.9]),envelope:[]};
+ assert.equal(musicPacing(audio,{mode:'beat',pace:'half'}).seconds,.5);
+ assert.equal(musicPacing({...audio,onsets:[]},{mode:'cinematic',pace:'fast',end:10}).half,true);
 });

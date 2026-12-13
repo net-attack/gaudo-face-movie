@@ -13,9 +13,18 @@ export function musicPacing(audio,c={}){
  const envelope=(audio.envelope||[]).slice(Math.floor(start*10),Number.isFinite(end)?Math.ceil(end*10):undefined);
  const energy=envelope.length?envelope.reduce((sum,row)=>sum+(row[1]||0),0)/envelope.length:.5;
  const group=c.mode==='downbeat'||c.feel==='quiet'?4:c.mode==='beat'||c.feel==='action'||(beat<=60/110&&energy>=.45&&deviation<.2)?1:2;
- const minimum=Number.isFinite(c.min)?Math.max(1/fps,c.min):Math.max(1/fps,Math.floor(beat*.8*fps)/fps);
+ const automatic=!c.pace||c.pace==='auto',canAccent=c.mode==='cinematic';
+ const sensitivity=Number.isFinite(c.accent)?c.accent:1;
+ const accents=(audio.onsets||[]).filter(([time,strength])=>time>=start&&time<=end&&strength>=.4/Math.max(.25,sensitivity));
+ const accentSpacing=accents.length>2?(accents.at(-1)[0]-accents[0][0])/(accents.length-1):Infinity;
+ const dense=accents.length>beats.length*1.25&&accentSpacing<beat*.9&&energy>=.45&&deviation<.2;
+ const half=canAccent&&(c.pace==='half'||(c.pace==='fast'&&accents.length<3));
+ const useAccents=canAccent&&!half&&(c.pace==='fast'||(automatic&&c.feel!=='quiet'&&dense));
+ const desired=half?beat/2:useAccents?clamp(accentSpacing,beat*.5,beat*.85):beat*group;
+ const minimum=Number.isFinite(c.min)?Math.max(1/fps,c.min):Math.max(1/fps,Math.floor(Math.min(beat*.8,desired*.6)*fps)/fps);
  const maximum=Math.max(minimum,Number.isFinite(c.max)?c.max:2);
- return {beat,group,minimum,seconds:clamp(beat*group,minimum,maximum),bpm:60/beat};
+ const label=half?'half-beat subdivisions':useAccents?'strong musical accents':group+' beat'+(group===1?'':'s')+' per photo';
+ return {beat,group,minimum,seconds:clamp(desired,minimum,maximum),bpm:60/beat,label,useAccents,half};
 }
 
 /** Optimize the complete path on a bounded lattice of integer video frames.
@@ -69,12 +78,13 @@ export function schedule(n,audio,c){
     for(const t of audio.beats)event(t,c.mode==="downbeat"?2:5);
     if(c.mode!=="beat")for(const t of audio.downbeats)event(t,7);
     if(c.mode==="cinematic"){
-      for(const [t,strength] of audio.onsets)event(t,strength*c.accent*2);
+      for(const [t,strength] of audio.onsets)event(t,strength*c.accent*(pacing?.useAccents?7:2));
+      if(pacing?.half)for(let i=1;i<audio.beats.length;i++)event((audio.beats[i-1]+audio.beats[i])/2,5);
       for(const [t] of audio.sections)event(t,c.structure*3);
     }
   }
   const mean=total/n;
-  if(pacing&&!c.duration&&c.shortage!=='hold'&&target<available-1/fps)fit+=' Music is shortened to keep '+pacing.group+' beat'+(pacing.group===1?'':'s')+' per photo.';
+  if(pacing&&!c.duration&&c.shortage!=='hold'&&target<available-1/fps)fit+=' Music is shortened to follow '+pacing.label+'.';
   function motion(end,length){
     const energy=audio?.envelope[Math.floor((c.start+end/fps)*10)]?.[1]??.5;
     const span=Math.min(length,Math.round((c.transition??Math.min(1,length/fps/2))*fps*
@@ -154,6 +164,7 @@ export function drawTimeline(canvas,audio,plan,start){
     const peak=Math.min(1,Math.max(0,row[0]));
     ctx.fillStyle="#82a864";ctx.fillRect(x,h/2-h*.4*peak,1,Math.max(1,h*.8*peak));
   }
+  ctx.fillStyle="#b2783f";for(const [time,strength] of audio.onsets||[]){if(strength<.4)continue;const x=(time-start)/duration*w;if(x>=0&&x<w)ctx.fillRect(x,h-5,1.5,5);}
   for(const [events,color,height] of [[audio.beats,"#769cb5",9],[audio.downbeats,"#315f82",h]]){
     ctx.fillStyle=color;
     for(const t of events){const x=(t-start)/duration*w;if(x>=0&&x<w)ctx.fillRect(x,0,1,height);}

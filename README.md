@@ -155,3 +155,5 @@ In Face Mosaic mode, selecting a person starts source preparation automatically.
 Music synchronization derives the automatic minimum shot length and highlight budget from detected beat spacing. Fast, steady music can cut once per beat, including intervals below half a second. If there are too few photos, the default shortens the music; choose **Hold photos until the music ends** to retain the full excerpt. Explicit minimum shot length and film duration settings remain available.
 
 Mosaics avoid adjacent reuse of the same photo by default, including corner contact and mixed-size collage tiles. Disable **Avoid the same photo touching itself** to favor unrestricted matching. Unresolved neighboring repeats are reported when no alternative is available.
+
+In face confirmation, press **1–9** to use a numbered face immediately, **Enter/N** for the next eligible photo, **S** to skip and **Left Arrow** to go back. The actions stay above the photo. **Cutting pace** in automatic music synchronization offers steady beats, musical accents and half-beat subdivisions; this changes cut density without changing the song BPM.

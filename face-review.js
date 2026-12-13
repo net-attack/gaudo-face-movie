@@ -16,10 +16,10 @@ export async function reviewFaces(photos,signal,{force=false}={}){
  if(!pending.length)return;
  const dialog=document.createElement('dialog');dialog.className='face-review';
  const title=document.createElement('h2');title.textContent='Confirm the selected person';
- const help=document.createElement('p');help.textContent='Click a numbered face frame or thumbnail to use it immediately. Back lets you revisit the previous photo. Changes apply only to your local film.';
+ const help=document.createElement('p');help.textContent='Click a face or press 1–9 to use it immediately. Enter / N: next · S: skip · ←: back · Esc: finish. Changes apply only to your local film.';
  const name=document.createElement('p'),image=document.createElement('canvas'),choices=document.createElement('div'),status=document.createElement('p'),actions=document.createElement('div');
  const photoView=document.createElement('div'),frames=document.createElement('div');photoView.className='face-review-photo';frames.className='face-review-frames';const notch=document.createElement('div'),bar=document.createElement('progress'),percent=document.createElement('span');notch.className='face-review-notch';bar.hidden=true;percent.hidden=true;percent.className='face-review-percent';bar.setAttribute('aria-label','Face refinement progress');status.className='face-review-phase';notch.append(status,percent,bar);photoView.append(image,frames,notch);
- choices.className='face-review-choices';status.setAttribute('role','status');
+ image.tabIndex=0;choices.className='face-review-choices';status.setAttribute('role','status');
  const scan=document.createElement('button');scan.textContent='Scan photo thoroughly';scan.dataset.icon='face';
  const manual=document.createElement('button');manual.textContent='Mark alignment points…';manual.hidden=true;
  const autoLabel=document.createElement('label'),autoScan=document.createElement('input');autoLabel.className='toggle';autoScan.type='checkbox';autoScan.checked=true;
@@ -27,8 +27,10 @@ export async function reviewFaces(photos,signal,{force=false}={}){
  autoScan.onchange=()=>{try{localStorage.setItem('gaudo.autoDetailedScan',String(autoScan.checked));}catch{}};
  autoLabel.append(autoScan,document.createTextNode('Automatically scan thoroughly when refinement fails'));
  const back=document.createElement('button');back.textContent='Back';
+ const next=document.createElement('button');next.textContent='Next';next.className='primary';
  const use=document.createElement('button'),skip=document.createElement('button'),done=document.createElement('button');use.dataset.icon='face';use.textContent='Use selected face';use.disabled=true;skip.textContent='Skip this photo';done.textContent='Finish review';
- actions.append(back,scan,manual,skip,done);dialog.append(title,help,name,photoView,choices,autoLabel,actions);document.body.append(dialog);
+ for(const [button,key,shortcut] of [[back,'←','ArrowLeft'],[next,'Enter / N','Enter N'],[skip,'S','S'],[done,'Esc','Escape']]){button.setAttribute('aria-label',button.textContent);button.setAttribute('aria-keyshortcuts',shortcut);const hint=document.createElement('kbd');hint.textContent=key;hint.setAttribute('aria-hidden','true');button.append(hint);}
+ actions.className='face-review-actions';actions.append(back,scan,manual,next,skip,done);dialog.append(title,help,name,actions,autoLabel,photoView,choices);document.body.append(dialog);
  let cancel;
  const aborted=new Promise((_,reject)=>{cancel=()=>reject(signal.reason||new DOMException('Aborted','AbortError'));signal?.addEventListener('abort',cancel,{once:true});});
  try{
@@ -38,7 +40,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    const photo=pending[index];
    signal?.throwIfAborted();name.textContent=`${photo.name} · ${index+1} / ${pending.length}`;
    image.width=photo.image.width;image.height=photo.image.height;image.getContext('2d').drawImage(photo.image,0,0);
-   choices.replaceChildren();frames.replaceChildren();image.onclick=null;image.style.cursor='';use.disabled=true;scan.disabled=false;manual.hidden=true;status.textContent='Loading face positions …';
+   choices.replaceChildren();frames.replaceChildren();image.onclick=null;image.style.cursor='';use.disabled=true;next.disabled=true;scan.disabled=false;manual.hidden=true;status.textContent='Loading face positions …';image.focus({preventScroll:true});
    let finish,chosen,busy=false,detailed,markingManually=false;
    bar.hidden=true;percent.hidden=true;notch.dataset.state='idle';
    const setBusy=(message,value=null,total=null)=>{status.textContent=message;notch.dataset.state='working';bar.hidden=false;if(total){bar.max=total;bar.value=value??0;percent.hidden=false;percent.textContent=Math.round((value??0)/total*100)+'%';}else{bar.removeAttribute('value');percent.hidden=true;}reportTask('face-refinement',photo.name+' · '+message,value,total,{priority:80});};const action=new Promise(resolve=>{finish=resolve;});
@@ -48,7 +50,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    const scanSignal=signal?AbortSignal.any([signal,scanController.signal]):scanController.signal;
    const candidates=[];
    const select=candidate=>{
-    if(busy)return;chosen=candidate;use.disabled=false;
+    if(busy||!candidate)return;chosen=candidate;use.disabled=false;
     for(const element of [...frames.children,...choices.children])element.setAttribute('aria-pressed',String(element.dataset.face===String(candidates.indexOf(candidate))));
     status.textContent=`Using face ${candidates.indexOf(candidate)+1} …`;
     use.onclick();
@@ -57,10 +59,10 @@ export async function reviewFaces(photos,signal,{force=false}={}){
     const [x,y,w,h]=candidate.box;
     const existing=candidates.find(other=>faceBoxOverlap(other.box,candidate.box)>.35);
     if(existing){if(candidate.points&&!existing.points)Object.assign(existing,candidate,{box:existing.box});return;}
-    candidates.push(candidate);const i=candidates.length-1;
-    const frame=document.createElement('button');frame.type='button';frame.className='face-review-frame';frame.textContent=String(i+1);frame.dataset.face=i;frame.setAttribute('aria-label',`Select face ${i+1} in photo`);frame.setAttribute('aria-pressed','false');
+    candidates.push(candidate);const i=candidates.length-1;next.disabled=!photo.confirmed&&candidates.length!==1;
+    const frame=document.createElement('button');frame.type='button';frame.className='face-review-frame';frame.textContent=String(i+1);frame.dataset.face=i;frame.setAttribute('aria-label',`Select face ${i+1} in photo`);frame.setAttribute('aria-pressed','false');if(i<9)frame.setAttribute('aria-keyshortcuts',String(i+1));
     Object.assign(frame.style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'});frame.onclick=()=>select(candidate);frames.append(frame);
-    const button=document.createElement('button'),crop=document.createElement('canvas');button.type='button';button.dataset.face=i;button.setAttribute('aria-label',`Select face ${i+1} thumbnail`);button.setAttribute('aria-pressed','false');
+    const button=document.createElement('button'),crop=document.createElement('canvas');button.type='button';button.dataset.face=i;button.setAttribute('aria-label',`Select face ${i+1} thumbnail`);button.setAttribute('aria-pressed','false');if(i<9)button.setAttribute('aria-keyshortcuts',String(i+1));
     crop.width=crop.height=128;crop.getContext('2d').drawImage(photo.image,x*photo.image.width,y*photo.image.height,w*photo.image.width,h*photo.image.height,0,0,128,128);
     button.append(crop,document.createTextNode(`Face ${i+1}`));button.onclick=()=>select(candidate);choices.append(button);
    };
@@ -139,6 +141,17 @@ export async function reviewFaces(photos,signal,{force=false}={}){
     }catch{if(current){manual.hidden=false;notch.dataset.state='error';status.textContent='Automatic refinement failed. You can mark the alignment points manually.';notify(status.textContent,{error:true});}}
     finally{busy=false;finishTask('face-refinement');if(current){use.disabled=!chosen;bar.hidden=true;percent.hidden=true;if(notch.dataset.state!=='error')notch.dataset.state='idle';}}
    };
+   next.disabled=!photo.confirmed&&candidates.length!==1;
+   next.onclick=()=>{if(busy||markingManually)return;if(chosen)use.onclick();else if(photo.confirmed)finish('next');else if(candidates.length===1)select(candidates[0]);};
+   dialog.onkeydown=event=>{
+    if(!current||event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.target.closest('input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]'))return;
+    const key=event.key.toLowerCase();let action;
+    if(/^[1-9]$/.test(key)&&!markingManually)action=()=>select(candidates[Number(key)-1]);
+    else if(key==='s')action=()=>skip.click();
+    else if(key==='arrowleft')action=()=>back.click();
+    else if(key==='enter'||key==='n')action=()=>{if(!next.disabled)next.click();else status.textContent='Choose a face with 1–9 or click its frame first. Press S to skip.';};
+    if(action){event.preventDefault();action();}
+   };
    (async()=>{
     try{
      const rows=photo.file.nasFaces??await photo.file.loadFaceRegions?.();
@@ -160,6 +173,7 @@ export async function reviewFaces(photos,signal,{force=false}={}){
    try{selected=await Promise.race([action,aborted]);}finally{current=false;scanController.abort();finishTask('face-scan');finishTask('face-refinement');}
    if(selected==='done')break;
    if(selected==='back'){index--;continue;}
+   if(selected==='next'){index++;continue;}
    photo.confirmed=selected==='skip'?undefined:{...selected,source:'Manually confirmed for this local film'};
    if(photo.file.cacheGroup)await cacheWrite(photo.file.cacheGroup,'manual-face-v1',photo.file.cacheKey,{width:photo.image.width,height:photo.image.height,face:photo.confirmed??null});
    index++;
