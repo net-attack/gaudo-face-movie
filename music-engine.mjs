@@ -2,12 +2,30 @@
 const fps=24;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
+// Estimate a useful shot cadence from actual beat spacing, not a fixed half-second floor.
+export function musicPacing(audio,c={}){
+ if(!audio||['off','manual'].includes(c.mode)||!Array.isArray(audio.beats))return null;
+ const start=c.start??0,end=c.end??audio.duration??Infinity;
+ const beats=audio.beats.filter(t=>Number.isFinite(t)&&t>=start&&t<=end);
+ const intervals=beats.slice(1).map((t,i)=>t-beats[i]).filter(t=>t>=.18&&t<=2).sort((a,b)=>a-b);
+ if(intervals.length<2)return null;
+ const beat=intervals[intervals.length>>1],deviation=intervals.map(t=>Math.abs(t-beat)).sort((a,b)=>a-b)[intervals.length>>1]/beat;
+ const envelope=(audio.envelope||[]).slice(Math.floor(start*10),Number.isFinite(end)?Math.ceil(end*10):undefined);
+ const energy=envelope.length?envelope.reduce((sum,row)=>sum+(row[1]||0),0)/envelope.length:.5;
+ const group=c.mode==='downbeat'||c.feel==='quiet'?4:c.mode==='beat'||c.feel==='action'||(beat<=60/110&&energy>=.45&&deviation<.2)?1:2;
+ const minimum=Number.isFinite(c.min)?Math.max(1/fps,c.min):Math.max(1/fps,Math.floor(beat*.8*fps)/fps);
+ const maximum=Math.max(minimum,Number.isFinite(c.max)?c.max:2);
+ return {beat,group,minimum,seconds:clamp(beat*group,minimum,maximum),bpm:60/beat};
+}
+
 /** Optimize the complete path on a bounded lattice of integer video frames.
  * @returns {TransitionPlan} Ends include the first frame and exclusive film end.
  */
 export function schedule(n,audio,c){
   if(!n)return {ends:[0],spans:[],zoomStarts:[],fromShots:[],warning:audio?"No photos selected yet.":""};
-  let min=Math.max(1,Math.ceil(c.min*fps)), max=Math.max(min,Math.floor(c.max*fps));
+  const pacing=musicPacing(audio,c);
+  const minimum=Number.isFinite(c.min)?c.min:pacing?.minimum??.5,maximum=Number.isFinite(c.max)?c.max:2;
+  let min=Math.max(1,Math.ceil(minimum*fps)), max=Math.max(min,Math.floor(maximum*fps));
   const available=audio?c.end-c.start:Infinity;
   const availableFrames=audio?Math.max(0,Math.floor(available*fps+1e-8)):Infinity;
   let fit="";
@@ -25,17 +43,17 @@ export function schedule(n,audio,c){
   const rhythmic=audio && c.mode!=="off" && audio.beats.length>1;
   const adaptive=rhythmic && c.mode==="cinematic";
   const capacity=n*max/fps;
-  let target=c.duration || (available<=capacity ? available : n*(rhythmic?(min*.25+max*.75):max)/fps);
+  let target=c.duration || (pacing&&c.shortage!=="hold"?Math.min(available,n*pacing.seconds):(available<=capacity ? available : n*(rhythmic?(min*.25+max*.75):max)/fps));
   if(audio && !c.duration && available>capacity){
     if(c.shortage==="hold")target=available;
-    else if(c.shots){
+    else if(c.shots&&!pacing){
       const boundaries=[...audio.sections.map(x=>x[0]),...audio.downbeats];
       const nearby=boundaries.map(t=>t-c.start).filter(t=>t>=.8*target && t<=target);
       if(nearby.length)target=Math.max(...nearby);
     }
   }
   const total=Math.min(availableFrames,Math.max(n,Math.round(target*fps)));
-  let warning=c.max<c.min?"Maximum raised to minimum.":"";
+  let warning=maximum<minimum?"Maximum raised to minimum.":"";
   if(total<min*n || total>max*n){
     warning="Shot lengths adjusted to fit the available film duration.";
     min=Math.min(min,Math.floor(total/n));max=Math.max(max,Math.ceil(total/n));
@@ -56,6 +74,7 @@ export function schedule(n,audio,c){
     }
   }
   const mean=total/n;
+  if(pacing&&!c.duration&&c.shortage!=='hold'&&target<available-1/fps)fit+=' Music is shortened to keep '+pacing.group+' beat'+(pacing.group===1?'':'s')+' per photo.';
   function motion(end,length){
     const energy=audio?.envelope[Math.floor((c.start+end/fps)*10)]?.[1]??.5;
     const span=Math.min(length,Math.round((c.transition??Math.min(1,length/fps/2))*fps*

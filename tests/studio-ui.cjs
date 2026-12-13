@@ -306,6 +306,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   assert.equal(await page.locator('#import').isVisible(),false,'Mosaic preparation must be automatic');
   await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
   assert.equal(await page.locator('#mosaic-sources article').count(),6);
+  assert.equal(await page.locator('#mosaic-variation').isChecked(),true,'Neighbor variation must be enabled by default');
   await page.locator('#project-mode').selectOption('movie');await page.locator('#project-mode').selectOption('mosaic');await page.waitForFunction(()=>!document.getElementById('mosaic-generate').disabled);
   assert.match(await page.locator('#phase').innerText(),/6 cached.*0 newly analyzed/);
   await page.locator('button[data-step="edit"]').click();

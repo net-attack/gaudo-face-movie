@@ -93,3 +93,5 @@ button[data-icon]::before,.pick[data-icon]::before{margin-right:0}
 body[data-project=mosaic] #import{display:none}
 
 .quality-chart{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);min-width:0}.quality-chart figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}.quality-chart figcaption span{color:var(--muted);font-variant-numeric:tabular-nums}.quality-chart svg{display:block;width:100%;height:auto;overflow:visible;margin-top:12px}.quality-chart text{fill:var(--muted);font:11px system-ui,sans-serif}.quality-grid{stroke:var(--line);stroke-width:1}.quality-goal{stroke:#b2783f;stroke-width:1.5;stroke-dasharray:6 5}.quality-line{fill:none;stroke:var(--green);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.quality-point{fill:var(--green);stroke:var(--surface);stroke-width:1.5}.quality-point:hover{r:5;stroke-width:2}.quality-chart .field-note{font-size:10px}
+
+.toggle>span{min-width:0}.toggle>span>small{display:block;margin-top:3px}

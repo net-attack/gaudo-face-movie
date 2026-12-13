@@ -494,7 +494,7 @@ for(const id of ["cameraZoom","sharpStack"]){
 }
 function reschedule(){applyEdit(pool,photos);}
 for(const id of ["syncMode","intensity","accent","structure","adaptiveSpeed","shortage","storyTransition","minShot","maxShot"]){
-  $(id).onchange=reschedule;
+  $(id).onchange=()=>{if(["syncMode","minShot","maxShot"].includes(id)&&$("mode").value==="auto")review();else reschedule();};
 }
 $("markerFrame").onchange=()=>{editMarker();reschedule();};
 $("regenerate").onclick=()=>{resetMarkers();reschedule();};

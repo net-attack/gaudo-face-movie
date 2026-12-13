@@ -137,7 +137,7 @@ async function generate(){
   const aspect=targetOriginal.width/targetOriginal.height;
   const dimensions=mosaicDimensions(aspect,Number($('mosaic-size').value));
   const canvas=document.createElement('canvas'),s=Math.min(1,2048/Math.max(targetOriginal.width,targetOriginal.height));canvas.width=Math.round(targetOriginal.width*s);canvas.height=Math.round(targetOriginal.height*s);canvas.getContext('2d').drawImage(targetOriginal,0,0,canvas.width,canvas.height);targetOriginal.close();
-  const options={...dimensions,count:Number($('mosaic-tiles').value),layout:$('mosaic-layout').value,gap:Number($('mosaic-gap').value),useAll:$('mosaic-use-all').checked,adaptive:$('mosaic-adaptive').checked,quality:Number($('mosaic-quality').value)};
+  const options={...dimensions,count:Number($('mosaic-tiles').value),layout:$('mosaic-layout').value,gap:Number($('mosaic-gap').value),useAll:$('mosaic-use-all').checked,adaptive:$('mosaic-adaptive').checked,variation:$('mosaic-variation').checked,quality:Number($('mosaic-quality').value)};
   worker=new Worker('/mosaic-worker.js',{type:'module'});
   plan=await new Promise((resolve,reject)=>{
    let latest;
@@ -163,7 +163,7 @@ async function generate(){
     return {bitmap,originalLong};
   },id=>features.get(id)?.aspect||1);
 $('mosaic-save').disabled=false;$('mosaic-preview').dataset.ready='true';$('fullscreen-preview').disabled=false;
-  $('mosaic-result').textContent=plan.tiles.length.toLocaleString('en')+' tiles · '+plan.used.toLocaleString('en')+' different photos · '+plan.width.toLocaleString('en')+' × '+plan.height.toLocaleString('en')+' export pixels · '+plan.quality.similarity.toFixed(1)+'% estimated similarity / '+plan.quality.threshold+'% target · '+(plan.quality.met?'Target reached':'Target not reached')+' · '+plan.quality.iterations+' refinement passes'+(plan.quality.met?'':' · '+plan.quality.reason+'. This is the best result found; the requested quality was not reached.');showStatus(plan.quality.met?'Mosaic target reached · '+plan.quality.similarity.toFixed(1)+'% similarity. Export will use NAS originals.':'Mosaic target not reached · '+plan.quality.similarity.toFixed(1)+'% / '+plan.quality.threshold+'% requested · '+plan.quality.reason+'. The preview shows the best result found.');
+  $('mosaic-result').textContent=plan.tiles.length.toLocaleString('en')+' tiles · '+plan.used.toLocaleString('en')+' different photos · '+plan.width.toLocaleString('en')+' × '+plan.height.toLocaleString('en')+' export pixels'+(plan.variation?.enabled?' · '+(plan.variation.conflicts?plan.variation.conflicts+' neighboring repeats remain (not enough alternatives)':'No neighboring photo repeats'):'')+' · '+plan.quality.similarity.toFixed(1)+'% estimated similarity / '+plan.quality.threshold+'% target · '+(plan.quality.met?'Target reached':'Target not reached')+' · '+plan.quality.iterations+' refinement passes'+(plan.quality.met?'':' · '+plan.quality.reason+'. This is the best result found; the requested quality was not reached.');showStatus(plan.quality.met?'Mosaic target reached · '+plan.quality.similarity.toFixed(1)+'% similarity. Export will use NAS originals.':'Mosaic target not reached · '+plan.quality.similarity.toFixed(1)+'% / '+plan.quality.threshold+'% requested · '+plan.quality.reason+'. The preview shows the best result found.');
  }catch(error){if(error.name!=='AbortError')showStatus(error.message,{error:true});}
  finally{worker?.terminate();worker=null;stop.hidden=true;for(const [control,disabled] of controls)control.disabled=disabled;finishTask('mosaic');updateCounts();}
 }
@@ -201,7 +201,7 @@ async function save(){
 }
 $('mosaic-generate').onclick=generate;$('mosaic-save').onclick=save;$('mosaic-target').onchange=changeTarget;
 $('mosaic-more').onclick=()=>{limit+=48;renderSources();};
-for(const id of ['mosaic-layout','mosaic-size','mosaic-tiles','mosaic-gap','mosaic-use-all','mosaic-exclude-target','mosaic-quality','mosaic-adaptive'])$(id).onchange=invalidate;
+for(const id of ['mosaic-layout','mosaic-size','mosaic-tiles','mosaic-gap','mosaic-use-all','mosaic-exclude-target','mosaic-quality','mosaic-adaptive','mosaic-variation'])$(id).onchange=invalidate;
 function switchMode(){
  controller?.abort();worker?.terminate();document.body.dataset.project=mode();
  document.querySelector('.preview-heading h2').textContent=mode()==='mosaic'?'Your mosaic preview':'Your film preview';document.querySelector('.workspace-bar strong').textContent=mode()==='mosaic'?'New face mosaic':'New face movie';

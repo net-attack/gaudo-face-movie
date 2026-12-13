@@ -1,5 +1,7 @@
-Gaudo now includes Face Mosaic alongside Face Movie.
+Gaudo alpha.7 improves Face Movie pacing and live Face Mosaic optimization.
 
+- Follow detected beats with an automatic minimum shot duration instead of a fixed half-second floor. Music-aware highlights select enough photos for the rhythm; short selections trim the music unless holding photos is explicitly requested.
+- Avoid placing the same photo next to itself by default, checking edges, corners and mixed-size collage neighbors. Keep every selected source and report conflicts when alternatives are insufficient.
 - Build a target portrait entirely from a Synology person's photos, using a regular grid or mixed-size collage. No target overlay is added.
 - Plot live similarity improvements by refinement pass, including the requested quality goal and total gain; keep the curve after stopping.
 - Adaptively refine poorly matched mosaic regions using cropped spatial color features and luminance edges. Watch live previews and stop at any point to keep the best result. Refinement has no configured tile or pass limit, grows resolution automatically within the 80 megapixel canvas budget and clearly reports unmet quality goals.

@@ -1,7 +1,7 @@
 import {highlightBudget,meetsVideoResolution} from "./photo-quality.mjs";
 import {reportTask,finishTask,showStatus} from "./activity.js";
 import {describe,highlights,styles,segment,reduceSimilar,highlightRecommendation} from "./highlights.mjs";
-import {schedule} from "./music-engine.mjs";
+import {schedule,musicPacing} from "./music-engine.mjs";
 const $=id=>document.getElementById(id);
 export let song=null;
 export const player=new Audio();
@@ -48,13 +48,18 @@ function difference(a,b){
   const pose=p=>Math.atan2(p.points[1][1]-p.points[0][1],p.points[1][0]-p.points[0][0]);
   return sum/(108*3*255)+Math.min(.25,Math.abs(pose(a)-pose(b))*.3);
 }
+function soundtrackPacing(){
+ const [start,end]=bounds(),min=$('minShot').valueAsNumber,max=$('maxShot').valueAsNumber;
+ return musicPacing(song,{start,end,min:Number.isFinite(min)?min:undefined,max:Number.isFinite(max)?max:2,mode:$('syncMode').value,feel:$('cutStyle').value});
+}
 export function configureHighlightBudget(rows){
   const custom=$('highlightStrategy').value==='custom';
   $('manual-highlight-count').hidden=!custom;$('highlight-density-field').hidden=custom;
   const recommendation=highlightRecommendation(rows,$('highlightDensity').value);
-  const target=custom?highlightBudget($('highlightCount').value):recommendation.count;
+  const pacing=soundtrackPacing(),[start,end]=bounds(),duration=$('filmSeconds').valueAsNumber;
+  const target=custom?highlightBudget($('highlightCount').value):pacing?Math.min(rows.length,Math.max(2,Math.ceil(Math.min(end-start,duration>0?duration:Infinity)/pacing.seconds))):recommendation.count;
   $('highlight-count-field').dataset.target=target;
-  $('highlight-summary').textContent=custom?target.toLocaleString('en')+' requested highlight photos.':`Around ${target.toLocaleString('en')} highlights from ${recommendation.total.toLocaleString('en')} photos across ${recommendation.days.toLocaleString('en')} capture days. Similar scenes and quality checks can reduce the final count.`;
+  $('highlight-summary').textContent=custom?target.toLocaleString('en')+' requested highlight photos.':pacing?`Around ${target.toLocaleString('en')} highlights · ${pacing.group} beat${pacing.group===1?'':'s'} per photo · ${pacing.seconds.toFixed(2)} s between cuts. Similarity and quality checks may reduce the count.`:`Around ${target.toLocaleString('en')} highlights from ${recommendation.total.toLocaleString('en')} photos across ${recommendation.days.toLocaleString('en')} capture days. Similar scenes and quality checks can reduce the final count.`;
   return target;
 }
 export function autoPick(rows,styleName=$("cutStyle").value,reserve=1){
@@ -62,7 +67,7 @@ export function autoPick(rows,styleName=$("cutStyle").value,reserve=1){
   const [start,end]=bounds();
   const duration=$("filmSeconds").valueAsNumber;
   const seconds=Math.min(song?end-start:style.seconds,duration>0?duration:Infinity);
-  const target=$("storyCount").valueAsNumber>0?Math.floor($("storyCount").valueAsNumber):($('highlightStrategy').value==='custom'?highlightBudget($('highlightCount').value):(Number($('highlight-count-field').dataset.target)||configureHighlightBudget(rows)));
+  const target=$("storyCount").valueAsNumber>0?Math.floor($("storyCount").valueAsNumber):($('highlightStrategy').value==='custom'?highlightBudget($('highlightCount').value):configureHighlightBudget(rows));
   for(const row of rows)row.feature??=describe(row.image);
   return highlights(rows,Math.min(rows.length,target*reserve),style,{
     seed:$("storySeed").valueAsNumber,coverage:$("storyCoverage").valueAsNumber,
@@ -109,7 +114,7 @@ export function timeline(photos,restored){
   const [start,end]=bounds();
   const number=(id,fallback)=>$(id).valueAsNumber>=0?$(id).valueAsNumber:fallback;
   plan=restored??schedule(n,song,{
-    shots:photos,shortage:$("shortage").value,style:$("storyTransition").value,start,end,min:number("minShot",.5),max:number("maxShot",2),
+    shots:photos,shortage:$("shortage").value,style:$("storyTransition").value,start,end,min:number("minShot",undefined),feel:$("cutStyle").value,max:number("maxShot",2),
     duration:!song && $("mode").value==="auto" ? number("filmSeconds",n*Math.max(number("minShot",.5),Math.min(number("maxShot",2),styles[$("cutStyle").value].pace))) : number("filmSeconds",0),transition:!$("cameraZoom").checked?0:number("zoomSeconds",null),
     mode:$("syncMode").value,intensity:number("intensity",1),
     accent:number("accent",1),structure:number("structure",1),speed:$("adaptiveSpeed").checked,

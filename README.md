@@ -151,3 +151,7 @@ Appearance can be set to **Light**, **Dark** or **Auto** in the studio header. A
 Mosaic matching uses spatial color and edge descriptors, then continuously subdivides poorly matched regions and grows the output resolution when needed (up to the 80 megapixel canvas budget). Live previews retain the best result; use **Stop & keep result** to stop and export it. Configure only the quality goal; no adaptive tile or pass limit is required. Similarity is an estimated color/structure score, not identity confidence; a restricted color palette may prevent reaching the target. Source analysis is cached independently of the portrait and layout.
 
 In Face Mosaic mode, selecting a person starts source preparation automatically. Changing the date range reuses cached photo features; no separate Prepare action is needed.
+
+Music synchronization derives the automatic minimum shot length and highlight budget from detected beat spacing. Fast, steady music can cut once per beat, including intervals below half a second. If there are too few photos, the default shortens the music; choose **Hold photos until the music ends** to retain the full excerpt. Explicit minimum shot length and film duration settings remain available.
+
+Mosaics avoid adjacent reuse of the same photo by default, including corner contact and mixed-size collage tiles. Disable **Avoid the same photo touching itself** to favor unrestricted matching. Unresolved neighboring repeats are reported when no alternative is available.

@@ -36,3 +36,19 @@ test("Music bounds cap explicit duration and report photo capacity",()=>{
     assert.match(p.warning,message);
   }
 });
+
+test('Automatic minimum follows sub-half-second beats and keeps lively cuts fast',()=>{
+ const beat=.48,track={duration:120,beats:Array.from({length:250},(_,i)=>i*beat),downbeats:[],onsets:[],sections:[],envelope:Array.from({length:1200},()=>[.8,.7,0,.7])};
+ const settings={...config,min:undefined,max:2,duration:0,end:120,mode:'cinematic',shortage:'trim',feel:'balanced'};
+ const result=schedule(60,track,settings);
+ assert.ok(result.ends.at(-1)/24<30,'Photos must not be stretched over the entire track');
+ const lengths=result.ends.slice(1).map((end,i)=>(end-result.ends[i])/24).sort((a,b)=>a-b);
+ assert.ok(lengths[30]<=.5);assert.ok(lengths.some(v=>v<.5),'A fixed half-second floor must not reject faster beats');
+ const held=schedule(60,track,{...settings,shortage:'hold'});assert.equal(held.ends.at(-1)/24,120);
+});
+test('Explicit minimum and film duration remain user-controlled',()=>{
+ const track={duration:30,beats:Array.from({length:90},(_,i)=>i/3),downbeats:[],onsets:[],sections:[],envelope:[]};
+ const result=schedule(20,track,{...config,min:.75,max:2,duration:20,end:30,mode:'beat',shortage:'trim'});
+ assert.equal(result.ends.at(-1)/24,20);
+ assert.ok(result.ends.slice(1).every((end,i)=>end-result.ends[i]>=18));
+});
