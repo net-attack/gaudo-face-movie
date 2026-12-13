@@ -48,8 +48,10 @@ licenses = stage/'licenses'
 licenses.mkdir()
 shutil.copy2(ROOT/'packaging/FFmpeg-GPL-3.txt', licenses/'FFmpeg-GPL-3.txt')
 shutil.copy2(ROOT/'packaging/AI-MODELS.txt', licenses/'AI-MODELS.txt')
-for file in ('models/LICENSE', 'models/exifr-LICENSE'):
-    target = 'face-api-LICENSE' if file == 'models/LICENSE' else 'exifr-LICENSE'
+shutil.copy2(ROOT/'LICENSE', licenses/'Gaudo-GPL-3.0.txt')
+shutil.copy2(ROOT/'THIRD_PARTY_NOTICES.md', licenses/'THIRD_PARTY_NOTICES.md')
+for file in ('models/LICENSE', 'models/exifr-LICENSE', 'models/tensorflowjs-LICENSE'):
+    target = 'face-api-LICENSE' if file == 'models/LICENSE' else Path(file).name
     shutil.copy2(ROOT/file, licenses/target)
 # Include distribution metadata and license files of the isolated build environment.
 packages = []

@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a reproducible problem with the studio, Synology connection or export.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Use synthetic examples. Never attach family photos, music files, NAS credentials or session tokens. Report vulnerabilities through Security → Report a vulnerability."
+  - type: input
+    id: version
+    attributes:
+      label: Gaudo version
+      placeholder: v0.0.1-alpha.8 or commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS/architecture, browser/version, DSM and Synology Photos versions if relevant; QuickConnect or direct connection (no private addresses).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include expected behavior and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted logs or synthetic screenshots
+      description: Remove names, faces, addresses, tokens and other private information.

@@ -1,12 +1,24 @@
-<p align="center"><img src="brand/banner.webp" alt="Gaudo Face Movie" width="900"></p>
+<p align="center"><img src="brand/banner.webp" alt="Gaudo — Synology Photos face movie and photo mosaic creator" width="900"></p>
 
 # Gaudo — Face Movies and Photo Mosaics for Synology Photos
 
-Turn your Synology Photos people library into a face movie. Gaudo brings photos of one person together, refines their facial landmarks locally and aligns each new image with the previous one. Add music, see every cut on a shared photo/audio timeline and export an MP4 on your own computer.
+**Create Picasa-style face movies, face timeline videos and photo mosaics from your Synology Photos people albums.** Gaudo is a local, GPL-3.0 open-source app for Windows, Linux and experimental Apple Silicon macOS. Connect your Synology NAS through QuickConnect or your local network, select a person and turn their photos into a face-aligned MP4 or a portrait made from hundreds of smaller photos.
+
+[Project website](https://net-attack.github.io/gaudo-face-movie/) · [Download alpha builds](https://github.com/net-attack/gaudo-face-movie/releases) · [Contribute](CONTRIBUTING.md) · [Ask a question](https://github.com/net-attack/gaudo-face-movie/discussions) · [Report a bug](https://github.com/net-attack/gaudo-face-movie/issues/new/choose)
+
+Gaudo brings photos of one person together, refines their facial landmarks locally and aligns each new image with the previous one. Add music, see every cut on a shared photo/audio timeline and export an MP4 on your own computer.
 
 Face Mosaic also rebuilds a chosen portrait entirely from the same person’s photos, with grid/collage layouts and size-limited HEIC or JPEG export.
 
 Inspired by Picasa’s Face Movies, with the same wordplay: Picasso → Picasa, Gaudí → Gaudo.
+
+## What can I make with my Synology Photos library?
+
+- **A face movie or face timeline:** watch a child grow up, create a birthday video or follow one person through years of photos, with aligned eyes and faces.
+- **A music photo slideshow:** cut to beats, fade the song when photos finish or reuse photos to fill the whole song. Optional experimental lyric/image matching stays local except for explicitly enabled song lookup.
+- **A photo mosaic portrait:** rebuild a target portrait only from the person's photos, with varied tiles, progressive refinement, zoomable preview and HEIC/JPEG export.
+
+Synology Photos must already have recognized people. Gaudo refines those assignments locally; it does not replace NAS face indexing or support arbitrary local source-photo libraries. Personal and Shared space are supported. This is an independent community project, not affiliated with or endorsed by Synology or Google.
 
 ## Download and run
 
@@ -50,6 +62,35 @@ Gaudo separates the NAS catalog, cached photo assets and the film plan:
 Open **Connection → Local library cache** to see estimated usage, set a preview storage target, clear one person or clear the whole library cache. Cached photos live in IndexedDB in the browser profile that opens Gaudo. Clearing browser site data also clears that cache. Complete cached catalogs open immediately, including when the reported photo count has changed. After 15 minutes, Gaudo checks the newest 100 entries in the background; unchanged catalogs need no full reload. Changed counts or recent entries trigger a background rebuild. Use **Refresh catalog from NAS** for a full reconciliation, including edits to older photos. Cache reads preserve the original catalog order. NAS originals are never changed. The in-memory film is not a persistent project and must be prepared again after reopening the app.
 
 ## Connection and authentication
+
+### Optional tablet access on a private home network (development)
+
+The native service stays bound to loopback. `packaging/lan.py` adds an opt-in HTTPS bridge with a private pairing link; it requires Python 3 and OpenSSL on the host. Start Gaudo first, then run:
+
+```sh
+python3 packaging/lan.py --address 192.168.1.20
+```
+
+Replace the example address with the PC's private LAN IPv4 address. The bridge listens on port 8767 and expects the tablet to use HTTPS on port 8766. When running under WSL, forward Windows port 8766 on that LAN address to the WSL address on port 8767. The helper below must run in an administrator PowerShell window; it adds a firewall rule restricted to the private network profile and local subnet:
+
+```powershell
+& .\packaging\enable-lan-wsl.ps1 -LanAddress 192.168.1.20 -WslAddress 172.24.72.80
+```
+
+Open the printed pairing link on the tablet. The self-signed certificate requires a browser exception or installation as a trusted certificate on the tablet. HTTPS is required for browser cryptography and related media functions. The pairing secret is removed from the address after opening and replaced with a secure HTTP-only cookie. Restarting the bridge revokes old pairings. No router port forwarding is needed.
+
+If the tablet blocks the pairing cookie, open the plain HTTPS address in Safari or Chrome and use the printed cookie-free browser login (`gaudo` and the generated tablet password). These credentials authorize the bridge only and are never forwarded to the NAS or native service. `--keep-pairing` explicitly preserves previous bridge credentials across a restart; the default generates new ones.
+
+The PC's saved NAS connection is shared with paired devices. Browser photo caches, selections, previews and film rendering belong to the device/browser that opens the studio; this is not remote desktop or synchronization of the PC's open editing session. Native analysis helpers continue to run on the PC. WSL's IP can change after restarting Windows; rerun the forwarding helper with the new IP in that case.
+
+To remove the Windows network access, run as administrator (adjust the address):
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8766
+Remove-NetFirewallRule -Name Gaudo-Tablet-HTTPS
+```
+
+### NAS authentication
 
 Direct DSM addresses support HTTP and HTTPS, including LAN addresses and custom ports. HTTPS certificates must be trusted by the operating system. HTTP is available for explicitly entered addresses and sends credentials unencrypted.
 
@@ -97,6 +138,8 @@ Build the portable analyzer and package on the target operating system:
 
 ```sh
 python -m PyInstaller --noconfirm packaging/analyzer.spec
+python -m PyInstaller --noconfirm packaging/imaging.spec
+python -m PyInstaller --noconfirm packaging/semantic.spec
 python packaging/build.py
 python packaging/smoke.py
 ```
@@ -115,6 +158,14 @@ node tests/studio-ui.cjs --server server/target/debug/gaudo
 The browser test requires Playwright and its Chromium browser; `--playwright` and `--browser` can point to existing installations. Authentication tests use an isolated profile and a fake DSM. UI tests use synthetic photos and fixture recognition results; they do not measure detector accuracy or prove connectivity to every live QuickConnect setup. See [the workflow and cache design](docs/WORKFLOW.md) for state boundaries and invalidation rules.
 
 Face recognition uses the bundled face-api.js 0.22.2 models; see [its license](models/LICENSE). Portable packages include third-party notices and SHA-256 checksums.
+
+## Contributing and community
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, architecture, offline tests and pull-request expectations. Documentation, accessibility feedback, synthetic bug reproductions and code are welcome. Use [Discussions](https://github.com/net-attack/gaudo-face-movie/discussions) for support and ideas, and [issue templates](https://github.com/net-attack/gaudo-face-movie/issues/new/choose) for actionable reports. Please follow the [community conduct guidelines](CODE_OF_CONDUCT.md). Report vulnerabilities through [SECURITY.md](SECURITY.md), not public issues.
+
+## License and third-party notices
+
+Gaudo's own code is licensed under **[GNU GPL v3.0 only](LICENSE)**. Third-party dependencies and model weights retain their original licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for sources, attribution and the notices included in portable archives. Your photos, songs and exports are not automatically relicensed under Gaudo's software license.
 
 Face alignment uses eye position and rotation plus robust distances between eye corners, nose, mouth and jaw landmarks. Stable features carry more weight; expression-sensitive features carry less. Scale corrections are limited to 15%. Camera zoom is optional and disabled by default to keep face size steady. Ear landmarks are not provided by the current detector.
 

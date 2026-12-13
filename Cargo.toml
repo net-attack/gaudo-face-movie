@@ -2,6 +2,9 @@
 name = "gaudo-face-movie"
 version = "0.0.1-alpha.8"
 edition = "2021"
+license = "GPL-3.0-only"
+description = "Local face movie alignment for Synology Photos"
+repository = "https://github.com/net-attack/gaudo-face-movie"
 
 [lib]
 crate-type = ["cdylib"]

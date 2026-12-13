@@ -2,6 +2,9 @@
 name = "gaudo-import"
 version = "0.0.1-alpha.8"
 edition = "2021"
+license = "GPL-3.0-only"
+description = "Gaudo local studio for Synology Photos face movies and photo mosaics"
+repository = "https://github.com/net-attack/gaudo-face-movie"
 
 [dependencies]
 axum = "0.8"

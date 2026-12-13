@@ -1,0 +1,36 @@
+name: Project website
+on:
+  push:
+    branches: [main]
+    paths: ['docs/site/**', 'brand/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble public project information only
+        run: |
+          mkdir -p _site/brand
+          cp docs/site/index.html docs/site/style.css docs/site/sitemap.xml _site/
+          cp brand/welcome.webp brand/banner.webp brand/icon.png _site/brand/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

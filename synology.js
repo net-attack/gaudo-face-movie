@@ -29,7 +29,7 @@ export function setupImport(loadPhotos, debug) {
     const response = await fetch("/api/synology", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit", signal:signal?AbortSignal.any([signal,lifetime.signal]):lifetime.signal,
+      credentials: "same-origin", signal:signal?AbortSignal.any([signal,lifetime.signal]):lifetime.signal,
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify({nas, team, connection_id:connectionId, operation})
     });

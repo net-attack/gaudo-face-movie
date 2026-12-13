@@ -204,13 +204,13 @@ def transcribe(path, db, online=False, fingerprint=False):
     cached = db.execute('SELECT result FROM speech WHERE key=?',(key,)).fetchone()
     if cached:
         result=json.loads(cached[0]);result['cached']=True;return result
-    from faster_whisper import WhisperModel
     metadata,duration=read_audio_metadata(path)
     online_result=lookup_song(path,metadata,duration,fingerprint) if online else {}
     if online_result.get('segments'):
         result={**online_result,'language':metadata.get('language','multilingual'),'cached':False,'device':'CPU','textSource':'LRCLIB timed lyrics'}
         mark_refrains(result);db.execute('INSERT OR REPLACE INTO speech VALUES (?,?)',(key,json.dumps(result)));db.commit();return result
     emit(phase='Recognizing song text locally · CPU', done=0, total=None)
+    from faster_whisper import WhisperModel
     model = WhisperModel(str(ensure_speech_model()),device='cpu',compute_type='int8',cpu_threads=min(4,os.cpu_count() or 1))
     segments, info = model.transcribe(str(path),task='transcribe',beam_size=3,vad_filter=False,condition_on_previous_text=False,word_timestamps=False)
     result={**online_result,'segments':[], 'title':online_result.get('title',metadata.get('title','')), 'artist':online_result.get('artist',metadata.get('artist','')), 'language':info.language, 'cached':False, 'device':'CPU','textSource':'Local Whisper transcription'}

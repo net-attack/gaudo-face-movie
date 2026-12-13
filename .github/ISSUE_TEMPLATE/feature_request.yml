@@ -1,0 +1,22 @@
+name: Feature request
+description: Describe a user need and a proposed improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to achieve?
+      description: Explain the user workflow and the current difficulty.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior and alternatives
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Privacy, offline use and performance considerations
+      description: Optional. Consider CPU-only devices and existing Synology face assignments.
